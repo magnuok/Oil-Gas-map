@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FACILITY_COLORS, FACILITY_LABELS, HC_COLORS, HC_FALLBACK, HC_LABELS, PIPE_COLORS } from '../config/colors';
+import { regionById } from '../config/regions';
 import { loadFieldDetail } from '../lib/data';
-import { fmt, msm3ToKboed, nice, year } from '../lib/format';
+import { fmt, msm3ToKboed, nice } from '../lib/format';
 import type { BaseProps, FieldDetail } from '../types';
 import ProductionChart from './ProductionChart';
 import Gallery from './Gallery';
@@ -60,7 +61,7 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
 
       {p.kind === 'field' && <FieldBody p={p} region={region} index={index} onPick={onPick} onPickCompany={onPickCompany} />}
       {p.kind === 'facility' && <FacilityBody p={p} region={region} index={index} onPick={onPick} />}
-      {p.kind === 'discovery' && <DiscoveryBody p={p} index={index} onPick={onPick} />}
+      {p.kind === 'discovery' && <DiscoveryBody p={p} region={region} index={index} onPick={onPick} />}
       {p.kind === 'pipeline' && <PipelineBody p={p} />}
       {p.kind === 'wellbore' && <WellboreBody p={p} />}
       {p.kind === 'licence' && <LicenceBody p={p} />}
@@ -91,12 +92,14 @@ function FieldBody({ p, region, index, onPick, onPickCompany }: { p: BaseProps; 
     .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.surface) - Number(a.surface) || a.name.localeCompare(b.name));
 
   const oe12 = Number(p.oe12 ?? 0);
+  const source = regionById(region).sourceShort ?? 'source';
   return (
     <>
       <Gallery
         key={p.id}
         names={[`${p.name}`, ...facilities.filter((f) => f.surface && f.active).slice(0, 3).map((f) => niceName(f.name))]}
-        extra={(d?.images ?? []).map((im) => ({ url: im.url, thumb: im.thumb, title: im.title, credit: 'Sodir' }))}
+        extra={(d?.images ?? []).map((im) => ({ url: im.url, thumb: im.thumb, title: im.title, credit: source }))}
+        extraCredit={source}
       />
       <div className="tiles">
         <Tile v={oe12 > 0 ? fmt(msm3ToKboed(oe12, 365), 1) : '–'} l="kboe/d (last 12 mo)" big />
@@ -106,13 +109,18 @@ function FieldBody({ p, region, index, onPick, onPickCompany }: { p: BaseProps; 
 
       <h3>Production</h3>
       {d ? <ProductionChart series={d.production} /> : err ? <div className="muted small">Could not load details.</div> : <Skeleton h={200} />}
+      {d?.note ? <p className="muted small">{d.note}</p> : null}
 
       <Facts
         rows={[
           ['Operator', p.operator],
           ['Main area', p.area],
-          ['Discovered', p.discoveryYear ? `${p.discoveryYear} (well ${p.discoveryWell})` : null],
+          ['Basin', p.basin],
+          ['Country', p.countryName],
+          ['Status at source', p.rawStatus && p.rawStatus !== p.status ? p.rawStatus : null],
+          ['Discovered', p.discoveryYear ? `${p.discoveryYear}${p.discoveryWell ? ` (well ${p.discoveryWell})` : ''}` : null],
           ['Production start', p.startYear],
+          ['Water depth', p.waterDepth ? `${fmt(p.waterDepth, 0)} m` : null],
           ['Supply base', p.supplyBase],
           ['Expected investment', d?.investmentExpected ? `${fmt(d.investmentExpected.millNok, 0)} MNOK (${d.investmentExpected.fixYear} value)` : null],
         ]}
@@ -195,7 +203,7 @@ function Reserves({ r }: { r: NonNullable<FieldDetail['reserves']> }) {
 }
 
 function FacilityBody({ p, region, index, onPick }: { p: BaseProps; region: string; index: Props['index']; onPick: Props['onPick'] }) {
-  const parentId = p.belongsToKind === 'FIELD' && p.belongsToNpdid ? `no-field-${p.belongsToNpdid}` : null;
+  const parentId = p.belongsToKind === 'FIELD' && p.belongsToNpdid ? `${region}-field-${p.belongsToNpdid}` : null;
   const parent = parentId ? (index.get(parentId)?.properties as BaseProps | undefined) : undefined;
   const [d, setD] = useState<FieldDetail | null>(null);
   useEffect(() => {
@@ -213,10 +221,13 @@ function FacilityBody({ p, region, index, onPick }: { p: BaseProps; region: stri
           ['Functions', p.functions ? nice(p.functions) : null],
           ['Operator', p.operator],
           ['Belongs to', p.belongsTo ? `${nice(p.belongsTo)} (${nice(p.belongsToKind)})` : null],
+          ['Pipeline system', p.system],
           ['Start-up', p.startup],
+          ['Removed', p.removed],
           ['Design lifetime', p.designLifetime ? `${p.designLifetime} years` : null],
           ['Water depth', p.waterDepth ? `${fmt(p.waterDepth, 0)} m` : null],
           ['Fixed / moveable', nice(p.fixed)],
+          ['Flaring observed', p.flaring],
           ['Nation', p.nation],
         ]}
       />
@@ -226,15 +237,15 @@ function FacilityBody({ p, region, index, onPick }: { p: BaseProps; region: stri
             Field production: <a className="link" onClick={() => onPick(parent.id)}>{parent.name}</a>
           </h3>
           {d ? <ProductionChart series={d.production} height={160} /> : <Skeleton h={160} />}
-          <p className="muted small">Sodir reports production per field, not per facility.</p>
+          <p className="muted small">Production is reported per field, not per facility.</p>
         </>
       ) : null}
     </>
   );
 }
 
-function DiscoveryBody({ p, index, onPick }: { p: BaseProps; index: Props['index']; onPick: Props['onPick'] }) {
-  const fieldId = p.fieldNpdid ? `no-field-${p.fieldNpdid}` : null;
+function DiscoveryBody({ p, region, index, onPick }: { p: BaseProps; region: string; index: Props['index']; onPick: Props['onPick'] }) {
+  const fieldId = p.fieldNpdid ? `${region}-field-${p.fieldNpdid}` : null;
   return (
     <>
       <div className="tiles">
@@ -260,15 +271,20 @@ function PipelineBody({ p }: { p: BaseProps }) {
   return (
     <Facts
       rows={[
-        ['System', p.label],
+        ['System', p.label ?? p.group],
+        ['Pipeline no.', p.pipelineNo],
         ['From', nice(p.from)],
         ['To', nice(p.to)],
         ['Medium', p.medium],
         ['Diameter', p.dimension ? `${p.dimension}"` : null],
+        ['Length', p.lengthKm ? `${fmt(p.lengthKm, 0)} km` : null],
+        ['Capacity', p.capacity],
         ['Max water depth', p.waterDepth ? `${fmt(p.waterDepth, 0)} m` : null],
-        ['Group', p.group],
+        ['Group', p.group !== p.label ? p.group : null],
         ['Belongs to', nice(p.belongsTo)],
+        ['Start-up', p.startup ?? p.startYear],
         ['Operator', p.operator],
+        ['Owner', p.owner],
       ]}
     />
   );
@@ -278,6 +294,7 @@ function WellboreBody({ p }: { p: BaseProps }) {
   return (
     <Facts
       rows={[
+        ['Alias', p.alias],
         ['Purpose', nice(p.purpose)],
         ['Type', nice(p.wellType)],
         ['Content', nice(p.content)],
@@ -300,11 +317,14 @@ function LicenceBody({ p }: { p: BaseProps }) {
   return (
     <Facts
       rows={[
+        ['Type', p.licenceType],
         ['Operator', p.operator],
+        ['Licensees', p.licensees],
+        ['Blocks', p.blocks],
+        ['Fields', p.fields],
         ['Granted', p.granted],
         ['Valid to', p.validTo],
         ['Licensing round', p.round],
-        ['Granted year', year(p.granted)],
       ]}
     />
   );

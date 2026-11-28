@@ -4,6 +4,14 @@ Goal: open (free, redistributable) data for oil & gas **infrastructure** (fields
 wells, licences) and **production** (per field / per well, monthly), starting with Norway and growing to
 the whole world. The app works on static snapshots ("cut-off" data), not real-time feeds.
 
+Every region is produced by one script in `scripts/` that writes the same normalised files
+(`fields.geojson`, `fields/<id>.json`, `facilities.geojson`, `pipelines.geojson`, `wellbores.geojson`,
+`licences.geojson`, `discoveries.geojson`, `quadrants.geojson`, `fieldpoints.geojson`, `companies.json`,
+`summary.json`) to `public/data/<region>/`. Shared helpers (ArcGIS paging, GeoJSON, production
+aggregation, companies, and approximate field-polygon area in km²) live in `scripts/lib.mjs`. Units
+follow Sodir: liquids in million Sm³, gas in billion Sm³, 1 000 Sm³ gas = 1 Sm³ o.e. Empty files are
+fine for layers a source does not have.
+
 Status legend: ✅ in use · 🟡 evaluated, planned · ⚪ candidate, not yet evaluated
 
 ---
@@ -19,6 +27,49 @@ Status legend: ✅ in use · 🟡 evaluated, planned · ⚪ candidate, not yet e
 | Licence | Norwegian Licence for Open Government Data (NLOD 2.0) – attribution "Sodir" |
 | Script | `scripts/fetch-sodir.mjs` → `public/data/no/` |
 | Update | Production monthly (~2-month lag). Re-run `npm run fetch:no` |
+
+### ✅ United Kingdom – North Sea Transition Authority (NSTA)
+| | |
+|---|---|
+| Infrastructure | ArcGIS Online feature services (org `NSTA_GIS`, base `https://services-eu1.arcgis.com/OZMfUznmLTnWccBc/arcgis/rest/services/`): `Offshore_hydrocarbon_fields_(WGS84)` (471 fields incl. current licensees + equity %), `UKCS offshore infrastructure surface points WGS84` (platforms, FPSOs, terminals, buoys), `UKCS_offshore_infrastructure_subsea_points_(WGS84)` (templates, manifolds, wellheads …), `UKCS_offshore_infrastructure_pipeline_linear_(WGS84)` (pipelines, umbilicals, risers), `UKCS_offshore_wellbore_top_holes_(WGS84)` (13 k wells), `UKCS offshore petroleum licences WGS84`, `UKCS_quadrants_(WGS84)` |
+| Production | `UKCS_hydrocarbon_field_production_reports_PPRS_polygons_WGS84` layer 6 – PPRS **monthly per field** since 1975 (oil m³, associated/dry gas 10³ Sm³, condensate, injection, flaring, water). Some units are sub-fields ("BRAE-NORTH [Part of BRAE]") and are folded onto the field polygon |
+| Not available | Reserves per field, discoveries (undeveloped), field descriptions/photos, operator history |
+| Licence | Open Government Licence v3 – attribution "Contains information provided by the North Sea Transition Authority" |
+| Script | `scripts/fetch-nsta.mjs` → `public/data/uk/`. Licensees are legal entities; they are grouped to companies via the licence layer's `LICORGGRP` + a small alias list |
+| Update | PPRS monthly (~3–4-month lag; the cut-off is the last month with ≥ 80 % of the usual number of reports). Re-run `npm run fetch:uk` |
+| Discovery | ArcGIS Online search `https://www.arcgis.com/sharing/rest/search?q=NSTA offshore fields type:"Feature Service"` lists all ~80 services (WGS84 / ETRS89 / ED50 variants) |
+
+### ✅ Middle East – Global Energy Monitor + OOGPs (no national open data)
+| | |
+|---|---|
+| Fields | GEM **GOGET** GeoJSON feeds used by GEM's own maps: `https://raw.githubusercontent.com/GlobalEnergyMonitor/goit-ggit-interim-maps/main/trackers/ggit-goget/goget_areas_latest.geojson` (outlines, 26 MB) and `.../goget_map_latest.geojson` (centroids for units without an outline, 4 MB). Attributes: country, basin, status, fuel type, owner/parent with shares, operator, **latest annual production** (`ProdOil` million bbl/y, `ProdGas` million m³/y, with reference year), capacity, GEM wiki link |
+| Pipelines | GEM **GOIT** (oil/NGL) and **GGIT** (gas): `https://raw.githubusercontent.com/GlobalEnergyMonitor/goit-ggit-data-ops/map-data/goit_map_latest.geojson` (72 MB), `.../ggit_map_latest.geojson` (67 MB) – name, status, fuel, diameter, length, capacity, owners, start year |
+| Platforms | **OOGPs** – offshore platforms detected from Sentinel-1/2 2017–2023, Zenodo record 18350974 (`OOGPs_v1.0.0.zip`, 1 MB, GeoPackage). Position, country/EEZ, installation/removal date, VIIRS flaring flag – no names or operators. ~1 400 in the Gulf |
+| Caveats | Production is **one annual estimate per field** (reference years differ; the script spreads it over 12 months so charts work and labels it). Covers only units GEM tracks (~250 in the region). No wells, licences, reserves |
+| Licence | GEM: CC BY 4.0 ("Global Oil and Gas Extraction Tracker, Global Energy Monitor, <release>"). OOGPs: CC BY 4.0. The GitHub feeds are GEM's interim map data, not a formal API – downloads are cached in `.cache/gem/` |
+| Script | `scripts/fetch-gem.mjs me` → `public/data/me/` (region = country list in the script; reusable for other GEM-only regions) |
+| Update | GOGET feed rebuilt daily from GEM's database; GEM publishes releases ~2×/year. Re-run `npm run fetch:me` (delete `.cache/gem` to force re-download) |
+
+### ✅ Global coverage outside NO / UK / Middle East – Global Energy Monitor
+| | |
+|---|---|
+| Fields / production | The same global GOGET feed, filtered to countries not covered by the Norway, UK or Middle East snapshots. Latest annual per-field oil/gas estimates and ownership are normalized into the shared schema |
+| Pipelines | Global GOIT + GGIT pipeline feeds; geometries are simplified for a smaller world snapshot while retaining the main routes |
+| Platforms | Global OOGPs satellite detections |
+| Coverage | Countries represented in the GEM feeds (84 in the current snapshot); no duplicate field coverage with the three more detailed regional snapshots |
+| Caveats | Annual estimates may refer to different years; GEM tracker coverage is not complete country-by-country. No wellbores, licences or reserves |
+| Licence | CC BY 4.0; see the Middle East entry above for dataset and attribution details |
+| Script | `scripts/fetch-gem.mjs world` → `public/data/world/`; `npm run fetch:world` also refreshes country statistics |
+
+### ✅ Country production and consumption – Energy Institute / U.S. EIA via Our World in Data
+| | |
+|---|---|
+| Data | OWID's public fossil-fuels Grapher CSV, parameterized for annual oil and gas production and consumption |
+| Underlying sources | Energy Institute *Statistical Review of World Energy*; U.S. EIA data extends coverage and recent years. OWID documents processing and citations on its [fossil fuels page](https://ourworldindata.org/fossil-fuels) |
+| Measure | TWh/year, an energy-equivalent measure that allows oil and gas to be compared and summed; it is not a physical barrel or cubic-metre volume |
+| Coverage | 219 country/territory codes in the current snapshot; each series uses its latest available year, which can vary |
+| Licence | OWID charts/data CC BY 4.0; original source credits are included in the snapshot |
+| Script | `scripts/fetch-countries.mjs` → `public/data/countries.json`; run `npm run fetch:countries` |
 
 ### ✅ Photos – Wikimedia Commons (runtime)
 Searched from the browser when a field/facility is opened (`src/lib/images.ts`). Many NCS photos are
@@ -44,25 +95,36 @@ can be used for curated images later.
   Every record has `SRC_REF_ID` → `Data_Catalog` (which also flags sources with production data).
 * **No production time series** – OGIM is an infrastructure database. Production must come from the
   national sources below (or GEM).
-* Format: one GeoPackage (EPSG:4326) + schema PDF + data-source PDF.
+* Format: one GeoPackage (EPSG:4326), no per-region/per-category files (v3.1 record 24505991
+  supports HTTP range requests, so GDAL `/vsicurl/` + `-spat` can extract a region without a full
+  download). Zenodo returns 403 to Node's default user agent – send a curl-like UA.
 * Plan: `scripts/fetch-ogim.mjs` (or a Python/GDAL step) that downloads the GPKG once, filters
   categories (platforms, processing, LNG, refineries, fields, major pipelines; wells only as density
   tiles), and builds **vector tiles (PMTiles via tippecanoe)** – far too large for GeoJSON.
   Countries with a dedicated national source (NO, UK, …) keep the richer national data; OGIM fills
   the rest of the world.
 
-### 🟡 Global Energy Monitor (GEM)
+### ✅ Global Energy Monitor (GEM) – in use for the Middle East
 * Global Oil and Gas Extraction Tracker (GOGET – fields/units with production & reserves, owners,
   operators), Global Gas Infrastructure Tracker, Global Oil Infrastructure Tracker (pipelines),
   Global Gas Plant Tracker, LNG terminals. <https://globalenergymonitor.org>
-* Licence CC BY 4.0. Download is free but behind a short registration form (Excel/GeoJSON).
+* Licence CC BY 4.0. The official download is behind a short registration form (Excel), but the
+  GeoJSON feeds behind GEM's interactive maps are public on GitHub (URLs in section 1) and are what
+  `scripts/fetch-gem.mjs` uses. LNG terminals / gas plants are not in those feeds yet.
 * Especially valuable for the **company/ownership dimension** world-wide (parent companies,
   ownership shares) and for **field-level production estimates** outside OECD.
+* Natural next step: a `world` region built with the same script (all countries without a national
+  source), and GEM parent-company mapping for NO/UK licensees.
 
 ### ⚪ OpenStreetMap
-* `man_made=offshore_platform`, `man_made=pipeline` + `substance=gas|oil`, `industrial=oil|gas`,
-  refineries. ODbL licence (share-alike for derived databases). Good for onshore plants/terminals
-  and as a gap-filler; quality varies. Query via Overpass or Geofabrik extracts.
+* `man_made=offshore_platform` (4 k world-wide), `man_made=pipeline` + `substance=gas|oil`,
+  `industrial=oil|gas|refinery`, `man_made=petroleum_well` (343 k). ODbL licence (share-alike for
+  derived databases). Good for onshore plants/terminals and as a gap-filler; quality varies. Query via
+  Overpass or Geofabrik extracts (public Overpass mirrors were unreachable from the build machine).
+
+### ⚪ Wikidata (CC0)
+* ~5 800 oil fields (Q211748), 380 gas fields (Q1349255), 270 refineries (Q12353044) with coordinates;
+  ~240 items in the Middle East. No production. Useful for names, links and photos (via Commons).
 
 ---
 
@@ -73,7 +135,7 @@ Production at field (or well) level is published by regulators. Priority order f
 | Country / basin | Publisher | Granularity | Infrastructure GIS | Licence | Status |
 |---|---|---|---|---|---|
 | Norway | Sodir FactPages | monthly / field | yes (ArcGIS) | NLOD | ✅ |
-| United Kingdom (UKCS) | North Sea Transition Authority – Open Data hub + PPRS (Petroleum Production Reporting System) | monthly / field | yes (ArcGIS hub: fields, wells, pipelines, platforms, licences) | OGL v3 | 🟡 next |
+| United Kingdom (UKCS) | North Sea Transition Authority – Open Data hub + PPRS (Petroleum Production Reporting System) | monthly / field | yes (ArcGIS hub: fields, wells, pipelines, platforms, licences) | OGL v3 | ✅ |
 | Denmark | Danish Energy Agency (Energistyrelsen) – monthly/annual production per field | monthly / field | yes (GEUS / DEA GIS) | open | 🟡 |
 | Netherlands | NLOG (TNO / Ministry of Economic Affairs) | monthly / field & well | yes | open | 🟡 |
 | Germany | LBEG (Niedersachsen) annual report | annual / field | partial | open | ⚪ |
@@ -85,11 +147,11 @@ Production at field (or well) level is published by regulators. Priority order f
 | Mexico | CNH (Comisión Nacional de Hidrocarburos) – SIH | monthly / field | yes | open | ⚪ |
 | Argentina | Secretaría de Energía – Capítulo IV datasets | monthly / well | yes | open | ⚪ |
 | Colombia | ANH | monthly / field | partial | open | ⚪ |
-| Kazakhstan, Middle East, Russia, Africa | rarely published at field level → use GEM GOGET estimates + country totals | annual | – | – | ⚪ |
+| Middle East (SA, AE, QA, KW, IQ, IR, OM, BH, YE, SY, IL, JO, LB) | no regulator data → GEM GOGET annual estimates + OOGPs platforms | annual / field (estimate) | partial (GEM outlines, GEM pipelines, satellite platforms) | CC BY 4.0 | ✅ |
+| Kazakhstan, Russia, Africa, rest of Asia | rarely published at field level → same GEM-based script (`fetch-gem.mjs`) with another country list + country totals | annual | – | CC BY 4.0 | ⚪ |
 
-**Country-level fallbacks** (for the world choropleth / ranking): Energy Institute *Statistical Review
-of World Energy* (annual, free download), JODI Oil & Gas World Database (monthly, by country),
-U.S. EIA International Energy Statistics (API, public domain), IEA (mostly paid).
+Country-level production and consumption are now shown in the Countries tab from the OWID dataset
+described above. A world choropleth is not yet included.
 
 **Company dimension:** national regulators publish licence shares (Sodir, NSTA, DEA, BOEM lease
 ownership, ANP). GEM adds parent-company mapping. Equity production in the app = field production ×

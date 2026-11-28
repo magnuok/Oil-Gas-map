@@ -6,7 +6,9 @@ export interface BaseProps {
   kind: FeatureKind;
   country: string;
   name: string;
-  npdid?: number;
+  areaKm2?: number | null;
+  /** Source id of a field – used as the file name of the lazily loaded detail file (`fields/<npdid>.json`). */
+  npdid?: number | string;
   operator?: string | null;
   url?: string | null;
   [k: string]: unknown;
@@ -29,8 +31,10 @@ export interface ProductionSeries {
 }
 
 export interface FieldDetail {
-  npdid: number;
+  npdid: number | string;
   name: string;
+  /** Caveats about the data (e.g. estimated / annual production) */
+  note?: string;
   description: { heading: string; text: string }[];
   images: { url: string; title: string; thumb: string }[];
   reserves: null | {
@@ -53,6 +57,8 @@ export interface Summary {
   licence: string;
   fetchedAt: string;
   productionCutoff: string;
+  /** Caveats about the data (coverage, estimates …) */
+  note?: string;
   counts: Record<string, number>;
   last12: { oil: number; gas: number; ngl: number; cond: number; oe: number };
   yearly: { y: number; oil: number; gas: number; ngl: number; cond: number; oe: number; partial: boolean; months: number }[];
@@ -66,6 +72,8 @@ export interface LayerState {
   fieldColor: 'hc' | 'production';
   showInactive: boolean;
   basemap: 'dark' | 'light';
+  minProductionKboed: number;
+  minAreaKm2: number;
 }
 
 export interface CompanyField {
@@ -91,4 +99,27 @@ export interface CompaniesFile {
   cutoff: string;
   note: string;
   companies: Company[];
+}
+
+export interface CountryEnergy {
+  code: string;
+  name: string;
+  oilProductionTwh?: number;
+  oilProductionYear?: number;
+  oilConsumptionTwh?: number;
+  oilConsumptionYear?: number;
+  gasProductionTwh?: number;
+  gasProductionYear?: number;
+  gasConsumptionTwh?: number;
+  gasConsumptionYear?: number;
+}
+
+export interface CountriesFile {
+  source: string;
+  sourceUrl: string;
+  licence: string;
+  fetchedAt: string;
+  unit: string;
+  note: string;
+  countries: CountryEnergy[];
 }

@@ -12,7 +12,7 @@ interface Extra {
  * Photo strip for a field / facility. Combines images supplied by the data source (e.g. Sodir field images)
  * with a Wikimedia Commons search. Click opens a lightbox with attribution.
  */
-export default function Gallery({ names, extra = [] }: { names: string[]; extra?: Extra[] }) {
+export default function Gallery({ names, extra = [], extraCredit }: { names: string[]; extra?: Extra[]; extraCredit?: string }) {
   const [imgs, setImgs] = useState<CommonsImage[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const key = names.join('|');
@@ -62,7 +62,7 @@ export default function Gallery({ names, extra = [] }: { names: string[]; extra?
           </button>
         ))}
       </div>
-      <div className="small muted gallery-credit">Photos: Wikimedia Commons{extra.length ? ' & Sodir' : ''} – click for credits</div>
+      <div className="small muted gallery-credit">Photos: Wikimedia Commons{extra.length ? ` & ${extraCredit ?? 'source'}` : ''} – click for credits</div>
       {cur && (
         <div className="lightbox" onClick={() => setOpen(null)}>
           <figure onClick={(e) => e.stopPropagation()}>

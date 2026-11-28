@@ -44,6 +44,17 @@ const selected = (a: number | string, b: unknown) =>
 const COMPANY_GREY = '#334155';
 /** feature-state 'cshare' (0–100) is set on fields/fieldpoints when a company is in focus */
 const inCompany = ['>', ['to-number', ['feature-state', 'cshare'], 0], 0];
+const minValue = (property: string, value: number) =>
+  value <= 0
+    ? ['all']
+    : ['any', ['!', ['has', property]], ['==', ['get', property], null], ['>=', ['to-number', ['get', property], 0], value]];
+const fieldFilter = (state: LayerState): ExpressionSpecification =>
+  [
+    'all',
+    state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
+    minValue('oe12', state.minProductionKboed / 17.23),
+    minValue('areaKm2', state.minAreaKm2),
+  ] as unknown as ExpressionSpecification;
 
 export function fieldFill(mode: LayerState['fieldColor'], company = false): ExpressionSpecification {
   if (company) {
@@ -136,7 +147,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'fields-fill',
         type: 'fill',
         source: 'fields',
-        filter: state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
+        filter: fieldFilter(state),
         paint: {
           'fill-color': fieldFill(state.fieldColor, company),
           'fill-opacity': company
@@ -151,7 +162,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'fields-line',
         type: 'line',
         source: 'fields',
-        filter: state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
+        filter: fieldFilter(state),
         paint: {
           'line-color': selected('#ffffff', dark ? 'rgba(255,255,255,0.35)' : 'rgba(15,23,42,0.45)'),
           'line-width': selected(3, 0.7),
@@ -293,7 +304,12 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'bubbles-circle',
         type: 'circle',
         source: 'fieldpoints',
-        filter: ['>', ['coalesce', ['get', 'oe12'], 0], 0],
+        filter: [
+          'all',
+          ['>', ['coalesce', ['get', 'oe12'], 0], 0],
+          minValue('oe12', state.minProductionKboed / 17.23),
+          minValue('areaKm2', state.minAreaKm2),
+        ] as unknown as ExpressionSpecification,
         layout: { 'circle-sort-key': ['-', 0, ['get', 'oe12']] as unknown as ExpressionSpecification },
         paint: {
           // area ∝ production (or equity production when a company is in focus)
@@ -315,7 +331,12 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'symbol',
         source: 'fieldpoints',
         minzoom: 4.5,
-        filter: ['>', ['coalesce', ['get', 'oe12'], 0], 3],
+        filter: [
+          'all',
+          ['>', ['coalesce', ['get', 'oe12'], 0], 3],
+          minValue('oe12', state.minProductionKboed / 17.23),
+          minValue('areaKm2', state.minAreaKm2),
+        ] as unknown as ExpressionSpecification,
         layout: {
           'text-field': ['concat', ['get', 'name'], '\n', ['to-string', ['round', ['*', ['get', 'oe12'], 17.23]]], ' kboe/d'] as unknown as ExpressionSpecification,
           'text-size': 10.5,
@@ -333,7 +354,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'symbol',
         source: 'fields',
         minzoom: 5.5,
-        filter: state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
+        filter: fieldFilter(state),
         layout: {
           'text-field': ['get', 'name'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 5.5, 10, 9, 14] as unknown as ExpressionSpecification,

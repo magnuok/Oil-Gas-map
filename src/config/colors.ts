@@ -20,6 +20,8 @@ export const PIPE_COLORS: Record<string, string> = {
   Gas: '#f87171',
   Oil: '#4ade80',
   Condensate: '#fb923c',
+  'Oil/gas': '#facc15',
+  Water: '#38bdf8',
   'Co2 injection': '#a78bfa',
 };
 

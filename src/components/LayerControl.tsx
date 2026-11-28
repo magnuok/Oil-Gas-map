@@ -84,6 +84,32 @@ export default function LayerControl({ state, onChange }: { state: LayerState; o
           )}
 
           <div className="sep" />
+          <div className="kicker">Global filters</div>
+          <label className="filter-control">
+            <span>Minimum production <b>{state.minProductionKboed ? `${state.minProductionKboed} kboe/d` : 'Any'}</b></span>
+            <input
+              type="range"
+              min="0"
+              max="2000"
+              step="25"
+              value={state.minProductionKboed}
+              onChange={(e) => set({ minProductionKboed: Number(e.target.value) })}
+            />
+          </label>
+          <label className="filter-control">
+            <span>Minimum field area <b>{state.minAreaKm2 ? `${state.minAreaKm2} km²` : 'Any'}</b></span>
+            <input
+              type="range"
+              min="0"
+              max="5000"
+              step="25"
+              value={state.minAreaKm2}
+              onChange={(e) => set({ minAreaKm2: Number(e.target.value) })}
+            />
+          </label>
+          <div className="small muted">Fields without polygon geometry remain visible.</div>
+
+          <div className="sep" />
           <div className="kicker">Basemap</div>
           <div className="seg full">
             <button className={state.basemap === 'dark' ? 'on' : ''} onClick={() => set({ basemap: 'dark' })}>Dark</button>

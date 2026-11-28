@@ -43,8 +43,12 @@ export default function Overview({ summary, onPick }: { summary: Summary | null;
         <span>Gas {fmt((l.gas / l.oe) * 100, 0)} %</span>
       </div>
 
-      <h3>Historical production</h3>
-      <ProductionChart yearlyRows={summary.yearly.map((y) => ({ ...y, t: String(y.y) }))} height={180} />
+      {summary.yearly.length > 1 ? (
+        <>
+          <h3>Historical production</h3>
+          <ProductionChart yearlyRows={summary.yearly.map((y) => ({ ...y, t: String(y.y) }))} height={180} />
+        </>
+      ) : null}
 
       <h3>Largest producers <span className="muted small">(last 12 months)</span></h3>
       <ol className="rank">
@@ -66,9 +70,11 @@ export default function Overview({ summary, onPick }: { summary: Summary | null;
       <div className="stats small">
         <div><b>{summary.counts.producingFields}</b> producing fields of {summary.counts.fields}</div>
         <div><b>{fmt(summary.counts.activeFacilities, 0)}</b> active facilities</div>
-        <div><b>{summary.counts.discoveries}</b> discoveries</div>
-        <div><b>{fmt(summary.counts.wellbores, 0)}</b> wellbores</div>
+        {summary.counts.discoveries ? <div><b>{summary.counts.discoveries}</b> discoveries</div> : null}
+        {summary.counts.wellbores ? <div><b>{fmt(summary.counts.wellbores, 0)}</b> wellbores</div> : null}
+        {summary.counts.pipelines ? <div><b>{fmt(summary.counts.pipelines, 0)}</b> pipelines</div> : null}
       </div>
+      {summary.note ? <p className="muted small">{summary.note}</p> : null}
 
       <p className="source small muted">
         Source: {summary.source}. Licence {summary.licence}. Snapshot {summary.fetchedAt.slice(0, 10)}.

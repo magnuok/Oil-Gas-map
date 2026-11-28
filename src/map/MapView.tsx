@@ -4,11 +4,11 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { BASEMAPS, INTERACTIVE_LAYERS, LAYER_SOURCES, SOURCES, buildLayers, type SourceId } from './layers';
 import { loadGeojson } from '../lib/data';
 import type { BaseProps, LayerId, LayerState } from '../types';
-import { REGIONS } from '../config/regions';
+import { REGIONS, regionById } from '../config/regions';
 import { addFacilityIcons } from './icons';
 
 interface Props {
-  region: string;
+  regions: string[];
   layers: LayerState;
   selectedId: string | null;
   onSelect: (p: BaseProps | null) => void;
@@ -31,9 +31,11 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ region, layers, selectedId, onSelect, onData, flyTo, onHover, companyShares }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onData, flyTo, onHover, companyShares }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
+  const regionIdsRef = useRef(regions);
+  regionIdsRef.current = regions;
   const loaded = useRef(new Map<SourceId, GeoJSON.FeatureCollection>());
   const layersRef = useRef(layers);
   layersRef.current = layers;
@@ -44,30 +46,54 @@ export default function MapView({ region, layers, selectedId, onSelect, onData, 
   sharesRef.current = companyShares;
   const cb = useRef({ onSelect, onData, onHover });
   cb.current = { onSelect, onData, onHover };
+  // `map.isStyleLoaded()` can still be false inside `style.load` (sprite/glyphs pending),
+  // so we track style readiness ourselves to avoid skipping the initial layer setup.
+  const styleReady = useRef(false);
+  const firstInit = useRef(true);
 
   // --- init -----------------------------------------------------------------
   useEffect(() => {
-    const r = REGIONS.find((x) => x.id === region)!;
+    const regionConfigs = regions.map((id) => REGIONS.find((x) => x.id === id) ?? regionById(id));
+    const bounds = regionConfigs.reduce(
+      (box, r) => [
+        Math.min(box[0], r.bbox[0]),
+        Math.min(box[1], r.bbox[1]),
+        Math.max(box[2], r.bbox[2]),
+        Math.max(box[3], r.bbox[3]),
+      ] as [number, number, number, number],
+      [...regionConfigs[0].bbox] as [number, number, number, number],
+    );
+    // a new region means a new data snapshot – drop everything cached for the previous one
+    loaded.current.clear();
+    selectedRef.current = null;
+    appliedShares.current = {};
+    // `hash: 'map'` would keep the previous region's camera; only honour it on first mount
+    if (!firstInit.current) history.replaceState(null, '', location.pathname + location.search);
+    firstInit.current = false;
     const map = new maplibregl.Map({
       container: ref.current!,
       style: styleFor(layers.basemap),
-      bounds: r.bbox,
+      bounds,
       fitBoundsOptions: { padding: { top: 40, bottom: 40, left: window.innerWidth > 800 ? 420 : 20, right: 40 } },
       attributionControl: false,
       hash: 'map',
     });
     mapRef.current = map;
+    styleReady.current = false;
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
-        customAttribution: 'Data © <a href="https://www.sodir.no/" target="_blank">Sodir</a> (NLOD)',
+        customAttribution: regionConfigs
+          .map((r) => `Data © <a href="${r.sourceUrl ?? '#'}" target="_blank">${r.sourceShort ?? r.source ?? ''}</a>${r.licence ? ` (${r.licence})` : ''}`)
+          .join(' · '),
       }),
     );
     (window as unknown as { __map: MLMap }).__map = map;
 
     map.on('style.load', () => {
+      styleReady.current = true;
       addFacilityIcons(map);
       syncLayers(map);
     });
@@ -103,14 +129,18 @@ export default function MapView({ region, layers, selectedId, onSelect, onData, 
       cb.current.onSelect(f ? asProps(f) : null);
     });
 
-    return () => map.remove();
+    return () => {
+      styleReady.current = false;
+      map.remove();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [region]);
+  }, [regions.join(',')]);
 
   /** (Re)creates all sources & layers – called on style load and on layer state changes. */
   function syncLayers(map: MLMap) {
-    if (!map.isStyleLoaded()) return;
+    if (!styleReady.current) return;
     const state = layersRef.current;
+    const regionIds = regionIdsRef.current;
     const specs = buildLayers(state, !!sharesRef.current);
 
     // sources needed by visible layers
@@ -129,13 +159,19 @@ export default function MapView({ region, layers, selectedId, onSelect, onData, 
           ...(s === 'wellbores' ? { buffer: 32 } : {}),
         });
         if (!loaded.current.has(s)) {
-          loadGeojson(region, SOURCES[s]).then((fc) => {
+          Promise.all(regionIds.map((id) => loadGeojson(id, SOURCES[s]))).then((collections) => {
+            // the region (and thus the map) may have changed while this request was in flight
+            if (mapRef.current !== map) return;
+            const fc: GeoJSON.FeatureCollection = {
+              type: 'FeatureCollection',
+              features: collections.flatMap((collection) => collection.features),
+            };
             loaded.current.set(s, fc);
             (map.getSource(s) as GeoJSONSource | undefined)?.setData(fc);
             cb.current.onData(s, fc);
             applySelected(map);
             applyShares(map);
-          });
+          }).catch((error) => console.error(`Unable to load ${s} for ${regionIds.join(', ')}`, error));
         }
       }
     }
@@ -187,6 +223,7 @@ export default function MapView({ region, layers, selectedId, onSelect, onData, 
     if (!map) return;
     if (prevBasemap.current !== layers.basemap) {
       prevBasemap.current = layers.basemap;
+      styleReady.current = false;
       map.setStyle(styleFor(layers.basemap)); // style.load → syncLayers
     } else {
       syncLayers(map);
@@ -196,13 +233,13 @@ export default function MapView({ region, layers, selectedId, onSelect, onData, 
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map?.isStyleLoaded()) applyShares(map);
+    if (map && styleReady.current) applyShares(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyShares]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map?.isStyleLoaded()) applySelected(map);
+    if (map && styleReady.current) applySelected(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 

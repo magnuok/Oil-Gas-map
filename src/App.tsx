@@ -4,11 +4,12 @@ import type { SourceId } from './map/layers';
 import LayerControl from './components/LayerControl';
 import Overview from './components/Overview';
 import FeatureDetail from './components/FeatureDetail';
+import Countries from './components/Countries';
 import Search from './components/Search';
 import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS } from './config/regions';
-import { loadCompanies, loadSummary } from './lib/data';
-import type { BaseProps, CompaniesFile, LayerState, Summary } from './types';
+import { loadCompanies, loadCountries, loadSummary } from './lib/data';
+import type { BaseProps, CompaniesFile, Company, CountriesFile, LayerState, Summary } from './types';
 
 const DEFAULT_LAYERS: LayerState = {
   visible: {
@@ -25,6 +26,8 @@ const DEFAULT_LAYERS: LayerState = {
   fieldColor: 'hc',
   showInactive: false,
   basemap: 'dark',
+  minProductionKboed: 0,
+  minAreaKm2: 0,
 };
 
 function loadLayerPrefs(): LayerState {
@@ -38,25 +41,68 @@ function loadLayerPrefs(): LayerState {
 }
 
 export default function App() {
-  const [region, setRegion] = useState('no');
+  const params = new URLSearchParams(location.search);
+  const [regions, setRegionsState] = useState(() => {
+    const requested = params.get('region')?.split(',') ?? [];
+    const available = REGIONS.filter((r) => r.available && requested.includes(r.id)).map((r) => r.id);
+    return available.length ? available : ['no'];
+  });
+  const regionKey = regions.join(',');
   const [layers, setLayers] = useState<LayerState>(loadLayerPrefs);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
-  const params = new URLSearchParams(location.search);
-  const [tab, setTab] = useState<'overview' | 'companies'>(params.get('company') ? 'companies' : 'overview');
+  const [countryData, setCountryData] = useState<CountriesFile | null>(null);
+  const [countryDataError, setCountryDataError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'overview' | 'companies' | 'countries'>(params.get('company') ? 'companies' : 'overview');
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
   const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number } | null>(null);
   const [hover, setHover] = useState<{ name: string; sub: string; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+  const regionPicker = useRef<HTMLDetailsElement>(null);
   const index = useRef(new Map<string, GeoJSON.Feature>());
   const [, setIndexVersion] = useState(0);
   const pendingFly = useRef<string | null>(selectedId);
 
+  /** Changing the selected coverage invalidates features and selections from the old map sources. */
+  const setRegionSelection = useCallback((ids: string[]) => {
+    const next = REGIONS.filter((r) => r.available && ids.includes(r.id)).map((r) => r.id);
+    if (!next.length || (next.length === regions.length && next.every((id, i) => id === regions[i]))) return;
+    index.current.clear();
+    setIndexVersion((v) => v + 1);
+    pendingFly.current = null;
+    setSelectedId(null);
+    setCompanyId(null);
+    setSummary(null);
+    setCompanies(null);
+    setRegionsState(next);
+  }, [regions]);
+
+  const toggleRegion = (id: string) => {
+    setRegionSelection(regions.includes(id) ? regions.filter((x) => x !== id) : [...regions, id]);
+    if (regionPicker.current) regionPicker.current.open = false;
+  };
+
   useEffect(() => {
-    loadSummary(region).then(setSummary).catch(() => setSummary(null));
-    loadCompanies(region).then(setCompanies).catch(() => setCompanies(null));
-  }, [region]);
+    let active = true;
+    Promise.all(regions.map((id) => loadSummary(id)))
+      .then((files) => { if (active) setSummary(mergeSummaries(files)); })
+      .catch((error) => { console.error('Unable to load regional summaries', error); if (active) setSummary(null); });
+    Promise.all(regions.map((id) => loadCompanies(id)))
+      .then((files) => { if (active) setCompanies(mergeCompanies(files)); })
+      .catch((error) => { console.error('Unable to load regional companies', error); if (active) setCompanies(null); });
+    return () => { active = false; };
+  }, [regionKey]);
+
+  useEffect(() => {
+    loadCountries()
+      .then((data) => { setCountryData(data); setCountryDataError(null); })
+      .catch((error) => {
+        console.error('Unable to load country energy data', error);
+        setCountryData(null);
+        setCountryDataError('Country energy data could not be loaded. Refresh the data snapshot and try again.');
+      });
+  }, []);
 
   useEffect(() => {
     try {
@@ -66,15 +112,17 @@ export default function App() {
     }
   }, [layers]);
 
-  // keep ?id= in the URL so a selection can be shared
+  // Keep the selected coverage and view in the URL so a view can be shared.
   useEffect(() => {
     const u = new URL(location.href);
+    if (regions.length !== 1 || regions[0] !== 'no') u.searchParams.set('region', regions.join(','));
+    else u.searchParams.delete('region');
     if (selectedId) u.searchParams.set('id', selectedId);
     else u.searchParams.delete('id');
     if (companyId && tab === 'companies') u.searchParams.set('company', companyId);
     else u.searchParams.delete('company');
     history.replaceState(null, '', u);
-  }, [selectedId, companyId, tab]);
+  }, [regionKey, selectedId, companyId, tab]);
 
   const onData = useCallback((s: SourceId, fc: GeoJSON.FeatureCollection) => {
     if (s === 'fieldpoints') return; // same ids as fields
@@ -125,6 +173,9 @@ export default function App() {
   );
 
   const selected = selectedId ? (index.current.get(selectedId)?.properties as BaseProps | undefined) : undefined;
+  const selectedRegion = selectedId
+    ? regions.find((id) => selectedId.startsWith(`${id}-`)) ?? regions[0]
+    : regions[0];
 
   // If the user picks a feature on a layer that is hidden (e.g. a subsea template from a field's list),
   // make sure that layer is turned on.
@@ -147,7 +198,7 @@ export default function App() {
   return (
     <div className={`app theme-${layers.basemap}`}>
       <MapView
-        region={region}
+        regions={regions}
         layers={layers}
         selectedId={selectedId}
         onSelect={select}
@@ -171,22 +222,29 @@ export default function App() {
           </button>
         </header>
         <div className="toolbar">
-          <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region">
-            {REGIONS.map((r) => (
-              <option key={r.id} value={r.id} disabled={!r.available}>
-                {r.name}{r.available ? '' : ' (coming soon)'}
-              </option>
-            ))}
-          </select>
+          <details ref={regionPicker} className="region-picker">
+            <summary>{regions.length === 1 ? REGIONS.find((r) => r.id === regions[0])?.name : `${regions.length} regions selected`}</summary>
+            <div className="region-options">
+              {REGIONS.filter((r) => r.available).map((r) => (
+                <label key={r.id}>
+                  <input type="checkbox" checked={regions.includes(r.id)} onChange={() => toggleRegion(r.id)} />
+                  <span>{r.name}</span>
+                </label>
+              ))}
+            </div>
+          </details>
           <Search index={index.current} onPick={pick} />
           <div className="tabs" role="tablist">
             <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => { setTab('overview'); setSelectedId(null); }}>Overview</button>
             <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => { setTab('companies'); setSelectedId(null); }}>Companies</button>
+            <button role="tab" className={tab === 'countries' ? 'on' : ''} onClick={() => { setTab('countries'); setSelectedId(null); setCompanyId(null); }}>Countries</button>
           </div>
         </div>
         <div className="panel-scroll">
           {selected ? (
-            <FeatureDetail props={selected} region={region} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
+            <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
+          ) : tab === 'countries' ? (
+            <Countries data={countryData} error={countryDataError} />
           ) : tab === 'companies' ? (
             company ? (
               <CompanyDetail company={company} rank={rankById.get(company.id) ?? 99} onBack={() => setCompanyId(null)} onPickField={pick} />
@@ -232,4 +290,73 @@ function bbox(g: GeoJSON.Geometry): [number, number, number, number] {
   if (g.type === 'GeometryCollection') g.geometries.forEach((x) => walk('coordinates' in x ? x.coordinates : []));
   else walk(g.coordinates);
   return [w, s, e, n];
+}
+
+function mergeSummaries(files: Summary[]): Summary {
+  if (files.length === 1) return files[0];
+  const counts: Record<string, number> = {};
+  const last12 = { oil: 0, gas: 0, ngl: 0, cond: 0, oe: 0 };
+  const years = new Map<number, Summary['yearly'][number]>();
+  for (const file of files) {
+    for (const [key, count] of Object.entries(file.counts)) counts[key] = (counts[key] ?? 0) + count;
+    for (const key of Object.keys(last12) as (keyof typeof last12)[]) last12[key] += file.last12[key] ?? 0;
+    for (const row of file.yearly) {
+      const previous = years.get(row.y);
+      years.set(row.y, {
+        y: row.y,
+        oil: (previous?.oil ?? 0) + row.oil,
+        gas: (previous?.gas ?? 0) + row.gas,
+        ngl: (previous?.ngl ?? 0) + row.ngl,
+        cond: (previous?.cond ?? 0) + row.cond,
+        oe: (previous?.oe ?? 0) + row.oe,
+        partial: Boolean(previous?.partial || row.partial),
+        months: Math.max(previous?.months ?? 0, row.months),
+      });
+    }
+  }
+  const latest = [...files].sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt))[0];
+  return {
+    ...latest,
+    country: files.map((file) => file.country).join(','),
+    name: files.map((file) => file.name).join(' + '),
+    source: [...new Set(files.map((file) => file.source))].join('; '),
+    licence: [...new Set(files.map((file) => file.licence))].join('; '),
+    fetchedAt: latest.fetchedAt,
+    productionCutoff: [...new Set(files.map((file) => file.productionCutoff))].join(' / '),
+    note: files.map((file) => file.note).filter(Boolean).join(' '),
+    counts,
+    last12,
+    yearly: [...years.values()].sort((a, b) => a.y - b.y),
+    topFields: files.flatMap((file) => file.topFields).sort((a, b) => b.oe12 - a.oe12).slice(0, 15),
+  };
+}
+
+function mergeCompanies(files: CompaniesFile[]): CompaniesFile {
+  if (files.length === 1) return files[0];
+  const merged = new Map<string, Company>();
+  for (const file of files) {
+    for (const company of file.companies) {
+      const previous = merged.get(company.id);
+      if (!previous) {
+        merged.set(company.id, company);
+        continue;
+      }
+      const yearly = new Map<number, number>();
+      for (const row of [...previous.yearly, ...company.yearly]) yearly.set(row.y, (yearly.get(row.y) ?? 0) + row.oe);
+      merged.set(company.id, {
+        ...previous,
+        equity12: previous.equity12 + company.equity12,
+        operated12: previous.operated12 + company.operated12,
+        remainingNet: previous.remainingNet + company.remainingNet,
+        operatedFields: previous.operatedFields + company.operatedFields,
+        fields: [...previous.fields, ...company.fields].sort((a, b) => b.oe12 * b.share - a.oe12 * a.share),
+        yearly: [...yearly.entries()].sort((a, b) => a[0] - b[0]).map(([y, oe]) => ({ y, oe })),
+      });
+    }
+  }
+  return {
+    cutoff: [...new Set(files.map((file) => file.cutoff))].join(' / '),
+    note: [...new Set(files.map((file) => file.note))].join(' '),
+    companies: [...merged.values()].sort((a, b) => b.equity12 - a.equity12),
+  };
 }
