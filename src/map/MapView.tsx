@@ -1,13 +1,23 @@
 import { useEffect, useRef } from 'react';
-import maplibregl, { type GeoJSONSource, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
+import maplibregl, { type FilterSpecification, type GeoJSONSource, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { BASEMAPS, INTERACTIVE_LAYERS, LAYER_SOURCES, SOURCES, buildLayers, type SourceId } from './layers';
 import { loadCountries, loadCountryOutlines, loadGeojson, loadTrade } from '../lib/data';
 import { countryMetric } from '../lib/energy';
-import type { BaseProps, LayerId, LayerState, CountriesFile } from '../types';
+import type { BaseProps, HistoryFile, HistoryFuel, LayerId, LayerState, CountriesFile } from '../types';
 import { REGIONS, regionById } from '../config/regions';
 import { addFacilityIcons } from './icons';
 import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFlowArrowIcons, buildCountriesData, buildFlowsData, buildWorldLayers, type CountryFeatureProps, type FlowFeatureProps } from './world';
+import { HISTORY_INTERACTIVE, HISTORY_LAYER_IDS, HISTORY_SOURCES, buildHistoryBubbles, buildHistoryEvents, buildHistoryLayers, type HistoryBubbleProps, type HistoryEventProps } from './history';
+import { EVENT_KIND_LABELS } from '../config/historyEvents';
+
+/** Timeline state mirrored to the map while the History tab is open */
+export interface MapHistory {
+  data: HistoryFile;
+  year: number;
+  fuel: HistoryFuel;
+  eventId: string | null;
+}
 
 interface Props {
   regions: string[];
@@ -20,13 +30,17 @@ interface Props {
   selectedCountry: string | null;
   /** registers all loaded features (for search + fly-to) */
   onData: (source: SourceId, fc: GeoJSON.FeatureCollection) => void;
-  flyTo: { bbox: [number, number, number, number]; key: number } | null;
+  flyTo: { bbox: [number, number, number, number]; key: number; zoom?: number } | null;
   onHover: (info: { name: string; sub: string; x: number; y: number } | null) => void;
   /** field id → company share (0–100) when a company is in focus */
   companyShares: Record<string, number> | null;
+  /** null = timeline off */
+  history: MapHistory | null;
+  /** a storyline marker was clicked */
+  onPickEvent: (id: string) => void;
 }
 
-const PICK_ORDER = [...INTERACTIVE_LAYERS, ...WORLD_INTERACTIVE];
+const PICK_ORDER = [HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
 
 /** A blank style used when ?basemap=none or when the basemap CDN is unreachable. */
 const BLANK: StyleSpecification = {
@@ -39,7 +53,7 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const regionIdsRef = useRef(regions);
@@ -47,6 +61,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
   const loaded = useRef(new Map<SourceId, GeoJSON.FeatureCollection>());
   const layersRef = useRef(layers);
   layersRef.current = layers;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const selectedRef = useRef<{ source: string; id: string } | null>(null);
   const selIdRef = useRef(selectedId);
   selIdRef.current = selectedId;
@@ -55,8 +71,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
   const appliedCountry = useRef<string | null>(null);
   const sharesRef = useRef(companyShares);
   sharesRef.current = companyShares;
-  const cb = useRef({ onSelect, onData, onHover, onPickCountry });
-  cb.current = { onSelect, onData, onHover, onPickCountry };
+  const cb = useRef({ onSelect, onData, onHover, onPickCountry, onPickEvent });
+  cb.current = { onSelect, onData, onHover, onPickCountry, onPickEvent };
   // world layer data (independent of the region, so it survives map re-creation)
   const worldCountries = useRef<{ polygons: GeoJSON.FeatureCollection; labels: GeoJSON.FeatureCollection; energy: CountriesFile } | null>(null);
   const worldFlowsFuel = useRef<string | null>(null);
@@ -84,7 +100,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     appliedCountry.current = null;
     appliedShares.current = {};
     // `hash: 'map'` would keep the previous region's camera; only honour it on first mount
-    if (!firstInit.current) history.replaceState(null, '', location.pathname + location.search);
+    if (!firstInit.current) window.history.replaceState(null, '', location.pathname + location.search);
     firstInit.current = false;
     const map = new maplibregl.Map({
       container: ref.current!,
@@ -142,9 +158,10 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
       cb.current.onHover(null);
     });
     map.on('click', (e) => {
-      // flows are hover-only: a click goes to the country (or regional feature) underneath
-      const f = pick(map, e.point, (layerId) => layerId !== 'world-flows-hit');
+      // flows and history bubbles are hover-only: a click goes to what is underneath
+      const f = pick(map, e.point, (layerId) => layerId !== 'world-flows-hit' && layerId !== 'history-bubbles-circle');
       if (f?.source === WORLD_SOURCES.countries) cb.current.onPickCountry((f.properties as CountryFeatureProps).code);
+      else if (f?.source === HISTORY_SOURCES.events) cb.current.onPickEvent((f.properties as HistoryEventProps).id);
       else cb.current.onSelect(f ? asProps(f) : null);
     });
 
@@ -161,9 +178,11 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (!styleReady.current) return;
     const state = layersRef.current;
     const regionIds = regionIdsRef.current;
-    const specs = buildLayers(state, !!sharesRef.current);
+    const history = historyRef.current;
+    const specs = buildLayers(state, !!sharesRef.current, history ? { year: history.year, present: history.data.to } : undefined);
     const showRegions = state.mode !== 'world';
-    const showWorld = state.mode !== 'regions';
+    // the timeline replaces the present-day world layers with its own bubbles
+    const showWorld = state.mode !== 'regions' && !history;
 
     // sources needed by visible layers
     const needed = new Set<SourceId>();
@@ -201,12 +220,20 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     // Remove + re-add our layers so paint/filter updates apply (cheap: geojson sources stay).
     if (showWorld) syncWorldSources(map);
     const worldSpecs = showWorld ? buildWorldLayers(state.world, state.basemap === 'dark') : [];
-    for (const id of WORLD_LAYER_IDS) if (map.getLayer(id)) map.removeLayer(id);
+    if (history) syncHistorySources(map, history);
+    const historySpecs = history ? buildHistoryLayers(history.fuel, state.basemap === 'dark') : [];
+    for (const id of [...WORLD_LAYER_IDS, ...HISTORY_LAYER_IDS]) if (map.getLayer(id)) map.removeLayer(id);
     for (const { layer } of specs) if (map.getLayer(layer.id)) map.removeLayer(layer.id);
-    // world layers go underneath the regional data
-    const allSpecs = [...worldSpecs.map((layer) => ({ group: 'world' as const, layer })), ...(showRegions ? specs : [])];
+    // world layers go underneath the regional data, the timeline on top
+    const allSpecs = [
+      ...worldSpecs.map((layer) => ({ group: 'world' as const, layer })),
+      ...(showRegions ? specs : []),
+      ...historySpecs.map((layer) => ({ group: 'history' as const, layer })),
+    ];
     for (const { group, layer } of allSpecs) {
-      if (group !== 'world' && !state.visible[group]) continue;
+      if (group !== 'world' && group !== 'history' && !state.visible[group]) continue;
+      // present-day production bubbles make no sense in 1950 – the timeline's country bubbles take their place
+      if (history && group === 'bubbles') continue;
       if (!map.getSource((layer as { source: string }).source)) continue;
       // place our layers below the basemap's place labels when possible
       const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !allSpecs.some((s) => s.layer.id === l.id))?.id;
@@ -216,6 +243,26 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     else stopDashAnimation();
     applySelected(map);
     applyShares(map);
+  }
+
+  /** History sources: one bubble per country for the selected year and the storyline markers up to it. */
+  function syncHistorySources(map: MLMap, history: MapHistory) {
+    for (const [id, promoteId] of [[HISTORY_SOURCES.bubbles, 'code'], [HISTORY_SOURCES.events, 'id']] as const) {
+      if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, promoteId });
+    }
+    (map.getSource(HISTORY_SOURCES.bubbles) as GeoJSONSource).setData(buildHistoryBubbles(history.data, history.fuel, history.year));
+    (map.getSource(HISTORY_SOURCES.events) as GeoJSONSource).setData(buildHistoryEvents(history.year, history.eventId));
+  }
+
+  /** Year changes while dragging the slider: update data + filters in place instead of rebuilding every layer. */
+  function applyHistoryYear(map: MLMap) {
+    const history = historyRef.current;
+    if (!history || !styleReady.current || !map.getSource(HISTORY_SOURCES.bubbles)) return;
+    syncHistorySources(map, history);
+    const specs = buildLayers(layersRef.current, !!sharesRef.current, { year: history.year, present: history.data.to });
+    for (const { layer } of specs) {
+      if (map.getLayer(layer.id) && 'filter' in layer) map.setFilter(layer.id, layer.filter as FilterSpecification);
+    }
   }
 
   /** Lazily loads the global country / trade data the first time the world layers are switched on. */
@@ -327,7 +374,13 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
       syncLayers(map);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers, !!companyShares]);
+  }, [layers, !!companyShares, !!history, history?.fuel]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && history) applyHistoryYear(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history?.year, history?.eventId, history?.data]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -347,7 +400,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     const [w, s, e, n] = flyTo.bbox;
     const desktop = window.innerWidth > 800;
     const pad = { top: 80, bottom: desktop ? 80 : window.innerHeight * 0.55, left: desktop ? 440 : 40, right: desktop ? 80 : 40 };
-    if (w === e && s === n) map.flyTo({ center: [w, s], zoom: Math.max(map.getZoom(), 10), padding: pad, duration: 1200 });
+    if (w === e && s === n) map.flyTo({ center: [w, s], zoom: flyTo.zoom ?? Math.max(map.getZoom(), 10), padding: pad, duration: 1200 });
     else map.fitBounds([w, s, e, n], { padding: pad, maxZoom: 11, duration: 1200 });
   }, [flyTo]);
 
@@ -388,6 +441,14 @@ function asProps(f: MapGeoJSONFeature): BaseProps {
 const twh = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v).toLocaleString('en')} TWh`);
 
 function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub: string } {
+  if (f.source === HISTORY_SOURCES.bubbles) {
+    const p = f.properties as HistoryBubbleProps;
+    return { name: p.name, sub: p.sub };
+  }
+  if (f.source === HISTORY_SOURCES.events) {
+    const p = f.properties as HistoryEventProps;
+    return { name: p.title, sub: `${p.year} · ${EVENT_KIND_LABELS[p.kind as keyof typeof EVENT_KIND_LABELS] ?? p.kind} · click for the story` };
+  }
   if (f.source === WORLD_SOURCES.flows) {
     const p = f.properties as FlowFeatureProps;
     return { name: p.name, sub: p.sub };

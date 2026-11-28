@@ -5,11 +5,15 @@ import LayerControl from './components/LayerControl';
 import Overview from './components/Overview';
 import FeatureDetail from './components/FeatureDetail';
 import Countries from './components/Countries';
+import History from './components/History';
+import TimelineBar from './components/TimelineBar';
 import Search from './components/Search';
 import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
-import { loadCompanies, loadCountries, loadCountryOutlines, loadSummary } from './lib/data';
-import type { BaseProps, CompaniesFile, Company, CountriesFile, LayerState, MapMode, Summary, WorldLayers } from './types';
+import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
+import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
+import { loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
+import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
 
 const DEFAULT_LAYERS: LayerState = {
   mode: 'regions',
@@ -34,6 +38,9 @@ const DEFAULT_LAYERS: LayerState = {
 
 const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
 const ALL_REGION_IDS = REGIONS.filter((r) => r.available).map((r) => r.id);
+type Tab = 'overview' | 'companies' | 'countries' | 'history';
+/** How long playback lingers on a year that has a storyline event (ms) */
+const EVENT_HOLD_MS = 2500;
 
 function loadLayerPrefs(): LayerState {
   try {
@@ -59,11 +66,21 @@ export default function App() {
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'overview' | 'companies' | 'countries'>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : 'overview');
+  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : 'overview');
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
-  const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number } | null>(null);
+  const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number; zoom?: number } | null>(null);
+  const [historyData, setHistoryData] = useState<HistoryFile | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [hist, setHist] = useState<HistoryState>(() => ({
+    year: Number(params.get('year')) || FIRST_EVENT_YEAR,
+    fuel: 'oil',
+    eventId: null,
+    playing: false,
+    speed: 2,
+    follow: true,
+  }));
   const [hover, setHover] = useState<{ name: string; sub: string; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const regionPicker = useRef<HTMLDetailsElement>(null);
@@ -157,8 +174,87 @@ export default function App() {
     else u.searchParams.delete('company');
     if (countryCode && tab === 'countries') u.searchParams.set('country', countryCode);
     else u.searchParams.delete('country');
+    if (tab === 'history') u.searchParams.set('year', String(hist.year));
+    else u.searchParams.delete('year');
     history.replaceState(null, '', u);
-  }, [regionKey, selectedId, companyId, countryCode, tab]);
+  }, [regionKey, selectedId, companyId, countryCode, tab, hist.year]);
+
+  // --- History timeline -------------------------------------------------------
+  const historyOn = tab === 'history';
+  useEffect(() => {
+    if (!historyOn || historyData) return;
+    loadHistory()
+      .then((data) => {
+        setHistoryData(data);
+        setHistoryError(null);
+        // first time the timeline opens: the story is global, so start from the whole world
+        setFlyTo({ bbox: WORLD_BBOX, key: Date.now() });
+      })
+      .catch((error) => {
+        console.error('Unable to load history data', error);
+        setHistoryError('Historical production data could not be loaded. Run `npm run fetch:history` and try again.');
+      });
+  }, [historyOn, historyData]);
+  const timelineFrom = Math.min(FIRST_EVENT_YEAR, historyData?.from ?? FIRST_EVENT_YEAR);
+  const timelineTo = historyData?.to ?? new Date().getFullYear();
+  const patchHist = useCallback((patch: Partial<HistoryState>) => setHist((h) => ({ ...h, ...patch })), []);
+  const activeEvent = (hist.eventId ? HISTORY_EVENTS_BY_ID.get(hist.eventId) : undefined) ?? latestEventUpTo(hist.year);
+  /** Jump the timeline to an event, show its story and fly there. */
+  const pickEvent = useCallback((id: string) => {
+    const e = HISTORY_EVENTS_BY_ID.get(id);
+    if (!e) return;
+    setHist((h) => ({ ...h, year: e.year, eventId: e.id, playing: false }));
+    setSelectedId(null);
+    setPanelOpen(true);
+    setFlyTo({ bbox: [e.lon, e.lat, e.lon, e.lat], key: Date.now(), zoom: e.zoom ?? 4.5 });
+  }, []);
+  // playback: one year per tick, lingering on years with a storyline event (and flying there when following)
+  const histRef = useRef(hist);
+  histRef.current = hist;
+  useEffect(() => {
+    if (!historyOn || !hist.playing) return;
+    // the story card should be visible while the story plays
+    setSelectedId(null);
+    let timer = 0;
+    const tick = () => {
+      const h = histRef.current;
+      if (h.year >= timelineTo) {
+        setHist((x) => ({ ...x, playing: false }));
+        return;
+      }
+      const year = h.year + 1;
+      const event = HISTORY_EVENTS.find((e) => e.year === year);
+      if (event && h.follow) setFlyTo({ bbox: [event.lon, event.lat, event.lon, event.lat], key: Date.now(), zoom: event.zoom ?? 4.5 });
+      setHist((x) => ({ ...x, year, eventId: event?.id ?? null }));
+      timer = window.setTimeout(tick, 1000 / h.speed + (event ? EVENT_HOLD_MS : 0));
+    };
+    timer = window.setTimeout(tick, 1000 / hist.speed);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyOn, hist.playing, timelineTo]);
+  useEffect(() => {
+    if (!historyOn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('input, select, textarea, button, a')) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const step = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+        setHist((h) => ({ ...h, year: Math.min(timelineTo, Math.max(timelineFrom, h.year + step)), eventId: null, playing: false }));
+        e.preventDefault();
+      } else if (e.key === ' ') {
+        setHist((h) => ({ ...h, playing: !h.playing }));
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [historyOn, timelineFrom, timelineTo]);
+  const openTab = (next: Tab) => {
+    setTab(next);
+    setSelectedId(null);
+    if (next !== 'companies') setCompanyId(null);
+    if (next !== 'history') setHist((h) => (h.playing ? { ...h, playing: false } : h));
+    if (next === 'history' && historyData) setFlyTo({ bbox: WORLD_BBOX, key: Date.now() });
+  };
 
   const onData = useCallback((s: SourceId, fc: GeoJSON.FeatureCollection) => {
     if (s === 'fieldpoints') return; // same ids as fields
@@ -182,6 +278,22 @@ export default function App() {
     setPanelOpen(true);
     if (f) setFlyTo({ bbox: bbox(f.geometry), key: Date.now() });
   }, []);
+
+  /** Open a field from a story card – switching on its region first when it is not loaded. */
+  const showField = useCallback(
+    (id: string) => {
+      if (index.current.has(id)) {
+        pick(id);
+        return;
+      }
+      const region = id.split('-')[0];
+      if (!regions.includes(region)) setRegionSelection([...regions, region]);
+      pendingFly.current = id;
+      setSelectedId(id);
+      setPanelOpen(true);
+    },
+    [regions, setRegionSelection, pick],
+  );
 
   const rankById = new Map((companies?.companies ?? []).map((c, i) => [c.id, i] as const));
   const company = companyId && tab === 'companies' ? companies?.companies.find((c) => c.id === companyId) ?? null : null;
@@ -271,7 +383,7 @@ export default function App() {
   }, [selected?.id]);
 
   return (
-    <div className={`app theme-${layers.basemap}`}>
+    <div className={`app theme-${layers.basemap}${historyOn ? ' has-timeline' : ''}`}>
       <MapView
         regions={regions}
         layers={layers}
@@ -283,6 +395,8 @@ export default function App() {
         flyTo={flyTo}
         onHover={setHover}
         companyShares={companyShares}
+        history={historyOn && historyData ? { data: historyData, year: hist.year, fuel: hist.fuel, eventId: activeEvent?.id ?? null } : null}
+        onPickEvent={pickEvent}
       />
 
       <aside className={`sidebar ${panelOpen ? 'open' : 'closed'}`}>
@@ -336,14 +450,17 @@ export default function App() {
           </details>
           <Search index={index.current} onPick={pick} />
           <div className="tabs" role="tablist">
-            <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => { setTab('overview'); setSelectedId(null); }}>Overview</button>
-            <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => { setTab('companies'); setSelectedId(null); }}>Companies</button>
-            <button role="tab" className={tab === 'countries' ? 'on' : ''} onClick={() => { setTab('countries'); setSelectedId(null); setCompanyId(null); }}>Countries</button>
+            <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => openTab('overview')}>Overview</button>
+            <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => openTab('companies')}>Companies</button>
+            <button role="tab" className={tab === 'countries' ? 'on' : ''} onClick={() => openTab('countries')}>Countries</button>
+            <button role="tab" className={tab === 'history' ? 'on' : ''} onClick={() => openTab('history')}>History</button>
           </div>
         </div>
         <div className="panel-scroll">
           {selected ? (
             <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
+          ) : tab === 'history' ? (
+            <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={showField} />
           ) : tab === 'countries' ? (
             <Countries
               data={countryData}
@@ -370,13 +487,31 @@ export default function App() {
 
       <LayerControl state={layers} onChange={setLayers} />
 
+      {historyOn && (
+        <TimelineBar
+          from={timelineFrom}
+          to={timelineTo}
+          state={hist}
+          activeEventId={activeEvent?.id ?? null}
+          onChange={patchHist}
+          onPickEvent={pickEvent}
+          onClose={() => openTab('overview')}
+        />
+      )}
+
       {company && (
         <div className="focus-chip">
           Showing fields of <b>{company.short}</b>
           <button onClick={() => setCompanyId(null)} aria-label="Clear company focus">✕</button>
         </div>
       )}
-      {!company && layers.mode !== 'regions' && (
+      {!company && historyOn && (
+        <div className="focus-chip">
+          <b>History · {hist.year}</b> {hist.year < timelineTo ? '· only infrastructure dated to this year or earlier is shown' : '· present day'}
+          <button onClick={() => openTab('overview')} aria-label="Back to today" title="Back to today">✕</button>
+        </div>
+      )}
+      {!company && !historyOn && layers.mode !== 'regions' && (
         <div className="focus-chip">
           <b>World energy</b> {layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}
           <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>

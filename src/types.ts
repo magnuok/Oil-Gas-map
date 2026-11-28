@@ -183,3 +183,70 @@ export interface TradeFile {
   nodes: TradeNode[];
   flows: TradeFlow[];
 }
+
+// --- History timeline --------------------------------------------------------
+
+/** One country (or historical entity such as the USSR) in public/data/history.json */
+export interface HistorySeries {
+  /** ISO3, or the entity name for historical states */
+  code: string;
+  name: string;
+  lon: number;
+  lat: number;
+  /** year of oil[0] / gas[0] */
+  from: number;
+  /** TWh/year, null where the source has no value */
+  oil: (number | null)[];
+  gas: (number | null)[];
+  /** values up to and including this year are approximate */
+  approxUntil?: number;
+}
+
+export interface HistoryFile {
+  source: string;
+  sourceUrl: string;
+  licence: string;
+  fetchedAt: string;
+  unit: string;
+  note: string;
+  from: number;
+  to: number;
+  /** world totals aligned to `from` */
+  world: { oil: (number | null)[]; gas: (number | null)[] };
+  countries: HistorySeries[];
+}
+
+export type HistoryEventKind = 'discovery' | 'technology' | 'industry' | 'geopolitics' | 'market' | 'disaster';
+
+/** A curated storyline entry (src/config/historyEvents.ts) */
+export interface HistoryEvent {
+  id: string;
+  year: number;
+  title: string;
+  place: string;
+  lon: number;
+  lat: number;
+  kind: HistoryEventKind;
+  text: string;
+  /** background link (Wikipedia) */
+  url?: string;
+  /** feature id in one of the regional snapshots, e.g. "no-field-43506" */
+  fieldId?: string;
+  /** map zoom when flying to the event (default 4.5) */
+  zoom?: number;
+}
+
+export type HistoryFuel = 'oil' | 'gas' | 'total';
+
+/** Timeline UI state (owned by App, mirrored to the map) */
+export interface HistoryState {
+  year: number;
+  fuel: HistoryFuel;
+  /** id of the event shown in the story card */
+  eventId: string | null;
+  playing: boolean;
+  /** years per second while playing */
+  speed: number;
+  /** fly to each event while playing */
+  follow: boolean;
+}

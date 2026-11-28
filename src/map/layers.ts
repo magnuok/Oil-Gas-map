@@ -48,13 +48,33 @@ const minValue = (property: string, value: number) =>
   value <= 0
     ? ['all']
     : ['any', ['!', ['has', property]], ['==', ['get', property], null], ['>=', ['to-number', ['get', property], 0], value]];
-const fieldFilter = (state: LayerState): ExpressionSpecification =>
+const fieldFilter = (state: LayerState, time?: TimeFilter): ExpressionSpecification =>
   [
     'all',
     state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
     minValue('oe12', state.minProductionKboed / 17.23),
     minValue('areaKm2', state.minAreaKm2),
+    existedBy(time, ['get', 'discoveryYear'], ['get', 'startYear']),
   ] as unknown as ExpressionSpecification;
+
+/** History mode: only show features that existed in `year` (at `present` everything is shown). */
+export interface TimeFilter {
+  year: number;
+  present: number;
+}
+
+/**
+ * True when the earliest of the given year expressions is ≤ the selected year. Features without any
+ * date are hidden in the past – we can only show what we can date – but visible at the present day.
+ * A "YYYY-MM-DD" string is accepted as well as a plain year.
+ */
+function existedBy(time: TimeFilter | undefined, ...candidates: unknown[]): unknown {
+  if (!time || time.year >= time.present) return ['all'];
+  const asYear = (expr: unknown) => ['to-number', ['slice', ['to-string', ['coalesce', expr, 9999]], 0, 4]];
+  return ['<=', ['min', ...candidates.map(asYear)], time.year];
+}
+const withTime = (filter: unknown, time: TimeFilter | undefined, ...candidates: unknown[]): ExpressionSpecification =>
+  ['all', filter, existedBy(time, ...candidates)] as unknown as ExpressionSpecification;
 
 export function fieldFill(mode: LayerState['fieldColor'], company = false): ExpressionSpecification {
   if (company) {
@@ -69,10 +89,15 @@ export function fieldFill(mode: LayerState['fieldColor'], company = false): Expr
 const textFont = ['Open Sans Semibold', 'Noto Sans Regular'];
 
 /** Map layers, grouped by UI layer id. Order = draw order (bottom first). */
-export function buildLayers(state: LayerState, company = false): { group: LayerId; layer: LayerSpecification }[] {
+export function buildLayers(state: LayerState, company = false, time?: TimeFilter): { group: LayerId; layer: LayerSpecification }[] {
   const dark = state.basemap === 'dark';
   const halo = dark ? '#0b1020' : '#ffffff';
   const text = dark ? '#e2e8f0' : '#1e293b';
+  const fields = fieldFilter(state, time);
+  const discoveries = withTime(['!', ['to-boolean', ['get', 'fieldNpdid']]], time, ['get', 'discoveryYear']);
+  const pipelines = withTime(state.showInactive ? ['all'] : ['==', ['get', 'phase'], 'IN SERVICE'], time, ['get', 'startYear'], ['get', 'startup']);
+  const subsea = withTime(['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
+  const surface = withTime(['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
 
   return [
     // --- Block grid -------------------------------------------------------
@@ -122,7 +147,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'discoveries-fill',
         type: 'fill',
         source: 'discoveries',
-        filter: ['!', ['to-boolean', ['get', 'fieldNpdid']]],
+        filter: discoveries,
         paint: { 'fill-color': match('hc', HC_COLORS, HC_FALLBACK), 'fill-opacity': hover(0.45, 0.2) },
       },
     },
@@ -132,7 +157,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'discoveries-line',
         type: 'line',
         source: 'discoveries',
-        filter: ['!', ['to-boolean', ['get', 'fieldNpdid']]],
+        filter: discoveries,
         paint: {
           'line-color': selected('#ffffff', match('hc', HC_COLORS, HC_FALLBACK)),
           'line-width': selected(2.5, 1),
@@ -147,7 +172,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'fields-fill',
         type: 'fill',
         source: 'fields',
-        filter: fieldFilter(state),
+        filter: fields,
         paint: {
           'fill-color': fieldFill(state.fieldColor, company),
           'fill-opacity': company
@@ -162,7 +187,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'fields-line',
         type: 'line',
         source: 'fields',
-        filter: fieldFilter(state),
+        filter: fields,
         paint: {
           'line-color': selected('#ffffff', dark ? 'rgba(255,255,255,0.35)' : 'rgba(15,23,42,0.45)'),
           'line-width': selected(3, 0.7),
@@ -176,7 +201,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'pipelines-line',
         type: 'line',
         source: 'pipelines',
-        filter: state.showInactive ? ['all'] : ['==', ['get', 'phase'], 'IN SERVICE'],
+        filter: pipelines,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': selected('#ffffff', match('medium', PIPE_COLORS, '#cbd5e1')),
@@ -196,7 +221,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'symbol',
         source: 'pipelines',
         minzoom: 6,
-        filter: state.showInactive ? ['all'] : ['==', ['get', 'phase'], 'IN SERVICE'],
+        filter: pipelines,
         layout: {
           'symbol-placement': 'line',
           'text-field': ['coalesce', ['get', 'label'], ''],
@@ -238,7 +263,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'circle',
         source: 'facilities',
         minzoom: 5,
-        filter: ['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']],
+        filter: subsea,
         paint: {
           'circle-radius': 9,
           'circle-color': 'rgba(0,0,0,0)',
@@ -254,7 +279,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'symbol',
         source: 'facilities',
         minzoom: 5,
-        filter: ['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']],
+        filter: subsea,
         layout: {
           'icon-image': 'fc-subsea',
           'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.35, 10, 0.75] as unknown as ExpressionSpecification,
@@ -271,7 +296,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'facilities-halo',
         type: 'circle',
         source: 'facilities',
-        filter: ['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']],
+        filter: surface,
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 8, 10, 15] as unknown as ExpressionSpecification,
           'circle-color': 'rgba(0,0,0,0)',
@@ -286,7 +311,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         id: 'facilities-icon',
         type: 'symbol',
         source: 'facilities',
-        filter: ['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']],
+        filter: surface,
         layout: {
           'icon-image': ['concat', 'fc-', ['get', 'category'], ['case', ['get', 'processing'], '-p', '']] as unknown as ExpressionSpecification,
           'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.55, 8, 0.85, 11, 1.1] as unknown as ExpressionSpecification,
@@ -354,7 +379,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'symbol',
         source: 'fields',
         minzoom: 5.5,
-        filter: fieldFilter(state),
+        filter: fields,
         layout: {
           'text-field': ['get', 'name'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 5.5, 10, 9, 14] as unknown as ExpressionSpecification,
@@ -371,7 +396,7 @@ export function buildLayers(state: LayerState, company = false): { group: LayerI
         type: 'symbol',
         source: 'facilities',
         minzoom: 7.5,
-        filter: ['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']],
+        filter: surface,
         layout: {
           'text-field': ['get', 'name'],
           'text-size': 10.5,

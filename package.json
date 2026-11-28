@@ -14,7 +14,8 @@
     "fetch:gem": "node scripts/fetch-gem.mjs all",
     "fetch:countries": "node scripts/fetch-countries.mjs",
     "fetch:trade": "node scripts/fetch-trade.mjs",
-    "fetch:world": "npm run fetch:countries && npm run fetch:trade",
+    "fetch:history": "node scripts/fetch-history.mjs",
+    "fetch:world": "npm run fetch:countries && npm run fetch:trade && npm run fetch:history",
     "fetch:all": "npm run fetch:no && npm run fetch:uk && npm run fetch:gem && npm run fetch:world"
   },
   "dependencies": {
