@@ -1,0 +1,94 @@
+export type FeatureKind = 'field' | 'discovery' | 'facility' | 'pipeline' | 'wellbore' | 'licence';
+
+/** Common properties – every feature from every region has these. */
+export interface BaseProps {
+  id: string;
+  kind: FeatureKind;
+  country: string;
+  name: string;
+  npdid?: number;
+  operator?: string | null;
+  url?: string | null;
+  [k: string]: unknown;
+}
+
+export interface Selected {
+  props: BaseProps;
+  /** lng/lat to fly to */
+  center?: [number, number];
+}
+
+export interface ProductionSeries {
+  t: string[]; // "YYYY-MM"
+  oil: (number | null)[];
+  gas: (number | null)[];
+  ngl: (number | null)[];
+  cond: (number | null)[];
+  oe: (number | null)[];
+  water: (number | null)[];
+}
+
+export interface FieldDetail {
+  npdid: number;
+  name: string;
+  description: { heading: string; text: string }[];
+  images: { url: string; title: string; thumb: string }[];
+  reserves: null | {
+    asOf: string | null;
+    recoverable: Record<string, number | null>;
+    remaining: Record<string, number | null>;
+    inPlace: Record<string, number | null>;
+  };
+  licensees: { company: string; share: number; sdfi: number | null }[];
+  operators: { company: string; from: string | null; to: string | null }[];
+  statusHistory: { status: string; from: string | null; to: string | null }[];
+  investmentExpected: { millNok: number; fixYear: number } | null;
+  production: ProductionSeries | null;
+}
+
+export interface Summary {
+  country: string;
+  name: string;
+  source: string;
+  licence: string;
+  fetchedAt: string;
+  productionCutoff: string;
+  counts: Record<string, number>;
+  last12: { oil: number; gas: number; ngl: number; cond: number; oe: number };
+  yearly: { y: number; oil: number; gas: number; ngl: number; cond: number; oe: number; partial: boolean; months: number }[];
+  topFields: { id: string; name: string; oe12: number; hc: string }[];
+}
+
+export type LayerId = 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
+
+export interface LayerState {
+  visible: Record<LayerId, boolean>;
+  fieldColor: 'hc' | 'production';
+  showInactive: boolean;
+  basemap: 'dark' | 'light';
+}
+
+export interface CompanyField {
+  id: string;
+  name: string;
+  share: number;
+  operator: boolean;
+  oe12: number;
+  hc: string;
+}
+export interface Company {
+  id: string;
+  name: string;
+  short: string;
+  equity12: number;
+  operated12: number;
+  remainingNet: number;
+  operatedFields: number;
+  fields: CompanyField[];
+  yearly: { y: number; oe: number }[];
+}
+export interface CompaniesFile {
+  cutoff: string;
+  note: string;
+  companies: Company[];
+}

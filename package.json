@@ -1,0 +1,27 @@
+{
+  "name": "oil-gas-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive map of oil & gas fields, facilities, pipelines and production – starting with the Norwegian Continental Shelf.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "fetch:no": "node scripts/fetch-sodir.mjs"
+  },
+  "dependencies": {
+    "maplibre-gl": "^5.6.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.15.0"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.0"
+  }
+}
