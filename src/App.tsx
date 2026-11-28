@@ -7,11 +7,12 @@ import FeatureDetail from './components/FeatureDetail';
 import Countries from './components/Countries';
 import Search from './components/Search';
 import { CompanyDetail, CompanyList } from './components/Companies';
-import { REGIONS } from './config/regions';
-import { loadCompanies, loadCountries, loadSummary } from './lib/data';
-import type { BaseProps, CompaniesFile, Company, CountriesFile, LayerState, Summary } from './types';
+import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
+import { loadCompanies, loadCountries, loadCountryOutlines, loadSummary } from './lib/data';
+import type { BaseProps, CompaniesFile, Company, CountriesFile, LayerState, MapMode, Summary, WorldLayers } from './types';
 
 const DEFAULT_LAYERS: LayerState = {
+  mode: 'regions',
   visible: {
     fields: true,
     bubbles: true,
@@ -28,12 +29,16 @@ const DEFAULT_LAYERS: LayerState = {
   basemap: 'dark',
   minProductionKboed: 0,
   minAreaKm2: 0,
+  world: { countries: true, flows: true, metric: 'balance', fuel: 'total', minFlowMtoe: 5 },
 };
+
+const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
+const ALL_REGION_IDS = REGIONS.filter((r) => r.available).map((r) => r.id);
 
 function loadLayerPrefs(): LayerState {
   try {
     const s = JSON.parse(localStorage.getItem('ogm.layers') ?? 'null');
-    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible } };
+    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world } };
   } catch {
     /* ignore */
   }
@@ -44,6 +49,7 @@ export default function App() {
   const params = new URLSearchParams(location.search);
   const [regions, setRegionsState] = useState(() => {
     const requested = params.get('region')?.split(',') ?? [];
+    if (requested.includes('all')) return ALL_REGION_IDS;
     const available = REGIONS.filter((r) => r.available && requested.includes(r.id)).map((r) => r.id);
     return available.length ? available : ['no'];
   });
@@ -53,8 +59,9 @@ export default function App() {
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'overview' | 'companies' | 'countries'>(params.get('company') ? 'companies' : 'overview');
+  const [tab, setTab] = useState<'overview' | 'companies' | 'countries'>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : 'overview');
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
+  const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
   const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number } | null>(null);
   const [hover, setHover] = useState<{ name: string; sub: string; x: number; y: number } | null>(null);
@@ -80,13 +87,39 @@ export default function App() {
 
   const toggleRegion = (id: string) => {
     setRegionSelection(regions.includes(id) ? regions.filter((x) => x !== id) : [...regions, id]);
-    if (regionPicker.current) regionPicker.current.open = false;
   };
+  /** Group header checkbox: selects every region in the group, or clears the group if all are selected. */
+  const toggleGroup = (group: RegionGroup) => {
+    const ids = regionsInGroup(group).map((r) => r.id);
+    const all = ids.every((id) => regions.includes(id));
+    setRegionSelection(all ? regions.filter((id) => !ids.includes(id)) : [...new Set([...regions, ...ids])]);
+  };
+  const allRegions = ALL_REGION_IDS.every((id) => regions.includes(id));
+  /** "Whole world": every available region at once; unchecking falls back to the default region. */
+  const toggleWorld = () => setRegionSelection(allRegions ? ['no'] : ALL_REGION_IDS);
+  const regionLabel = (() => {
+    if (allRegions) return 'Whole world – all regions';
+    if (regions.length === 1) return regionById(regions[0]).name;
+    const groups = REGION_GROUPS.filter((g) => regionsInGroup(g).some((r) => regions.includes(r.id)));
+    const wholeGroups = groups.filter((g) => regionsInGroup(g).every((r) => regions.includes(r.id)));
+    if (groups.length === 1 && wholeGroups.length === 1) return `${groups[0]} (all)`;
+    return `${regions.length} regions · ${groups.join(', ')}`;
+  })();
+
+  // the picker stays open for multi-select; close it when clicking anywhere else
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const el = regionPicker.current;
+      if (el?.open && !el.contains(e.target as Node)) el.open = false;
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, []);
 
   useEffect(() => {
     let active = true;
     Promise.all(regions.map((id) => loadSummary(id)))
-      .then((files) => { if (active) setSummary(mergeSummaries(files)); })
+      .then((files) => { if (active) setSummary(mergeSummaries(files, ALL_REGION_IDS.every((id) => regions.includes(id)) ? 'Whole world' : undefined)); })
       .catch((error) => { console.error('Unable to load regional summaries', error); if (active) setSummary(null); });
     Promise.all(regions.map((id) => loadCompanies(id)))
       .then((files) => { if (active) setCompanies(mergeCompanies(files)); })
@@ -115,14 +148,17 @@ export default function App() {
   // Keep the selected coverage and view in the URL so a view can be shared.
   useEffect(() => {
     const u = new URL(location.href);
-    if (regions.length !== 1 || regions[0] !== 'no') u.searchParams.set('region', regions.join(','));
+    if (allRegions) u.searchParams.set('region', 'all');
+    else if (regions.length !== 1 || regions[0] !== 'no') u.searchParams.set('region', regions.join(','));
     else u.searchParams.delete('region');
     if (selectedId) u.searchParams.set('id', selectedId);
     else u.searchParams.delete('id');
     if (companyId && tab === 'companies') u.searchParams.set('company', companyId);
     else u.searchParams.delete('company');
+    if (countryCode && tab === 'countries') u.searchParams.set('country', countryCode);
+    else u.searchParams.delete('country');
     history.replaceState(null, '', u);
-  }, [regionKey, selectedId, companyId, tab]);
+  }, [regionKey, selectedId, companyId, countryCode, tab]);
 
   const onData = useCallback((s: SourceId, fc: GeoJSON.FeatureCollection) => {
     if (s === 'fieldpoints') return; // same ids as fields
@@ -173,6 +209,45 @@ export default function App() {
   );
 
   const selected = selectedId ? (index.current.get(selectedId)?.properties as BaseProps | undefined) : undefined;
+
+  const setMode = useCallback((mode: MapMode) => setLayers((l) => ({ ...l, mode })), []);
+  /** World sub-layer changes also switch the map mode so the result is visible (and infrastructure is not drowned). */
+  const setWorld = useCallback(
+    (patch: Partial<WorldLayers>) =>
+      setLayers((l) => {
+        const world = { ...l.world, ...patch };
+        let mode = l.mode;
+        if ((patch.countries || patch.flows) && mode === 'regions') mode = 'world';
+        if (!world.countries && !world.flows && mode === 'world') mode = 'regions';
+        return { ...l, mode, world };
+      }),
+    [],
+  );
+  const showWorld = useCallback(() => setFlyTo({ bbox: WORLD_BBOX, key: Date.now() }), []);
+  /** Country picked on the map or in the Countries list: open its detail and make sure the choropleth is on. */
+  const pickCountry = useCallback(
+    (code: string | null, fly = false) => {
+      setTab('countries');
+      setCountryCode(code);
+      setSelectedId(null);
+      setCompanyId(null);
+      setPanelOpen(true);
+      if (!code) return;
+      setLayers((l) => (l.world.countries && l.mode !== 'regions' ? l : { ...l, mode: l.mode === 'regions' ? 'world' : l.mode, world: { ...l.world, countries: true } }));
+      if (!fly) return;
+      loadCountryOutlines()
+        .then((fc) => {
+          const f = fc.features.find((x) => x.properties.code === code);
+          if (!f) return;
+          const b = bbox(f.geometry);
+          // far-flung territories (France, USA, Russia across the antimeridian) make the outline bbox useless
+          const wide = b[2] - b[0] > 100;
+          setFlyTo({ bbox: wide ? [f.properties.lx, f.properties.ly, f.properties.lx, f.properties.ly] : b, key: Date.now() });
+        })
+        .catch(() => undefined);
+    },
+    [],
+  );
   const selectedRegion = selectedId
     ? regions.find((id) => selectedId.startsWith(`${id}-`)) ?? regions[0]
     : regions[0];
@@ -202,6 +277,8 @@ export default function App() {
         layers={layers}
         selectedId={selectedId}
         onSelect={select}
+        onPickCountry={(code) => pickCountry(code)}
+        selectedCountry={tab === 'countries' ? countryCode : null}
         onData={onData}
         flyTo={flyTo}
         onHover={setHover}
@@ -223,14 +300,38 @@ export default function App() {
         </header>
         <div className="toolbar">
           <details ref={regionPicker} className="region-picker">
-            <summary>{regions.length === 1 ? REGIONS.find((r) => r.id === regions[0])?.name : `${regions.length} regions selected`}</summary>
+            <summary>{regionLabel}</summary>
             <div className="region-options">
-              {REGIONS.filter((r) => r.available).map((r) => (
-                <label key={r.id}>
-                  <input type="checkbox" checked={regions.includes(r.id)} onChange={() => toggleRegion(r.id)} />
-                  <span>{r.name}</span>
-                </label>
-              ))}
+              <label className="region-group-head region-world">
+                <input type="checkbox" checked={allRegions} onChange={toggleWorld} />
+                <span>🌍 Whole world</span>
+                <span className="muted small">{regions.length}/{ALL_REGION_IDS.length}</span>
+              </label>
+              {REGION_GROUPS.map((group) => {
+                const members = regionsInGroup(group);
+                if (!members.length) return null;
+                const on = members.filter((r) => regions.includes(r.id)).length;
+                return (
+                  <div key={group} className="region-group">
+                    <label className="region-group-head">
+                      <input
+                        type="checkbox"
+                        checked={on === members.length}
+                        ref={(el) => { if (el) el.indeterminate = on > 0 && on < members.length; }}
+                        onChange={() => toggleGroup(group)}
+                      />
+                      <span>{group}</span>
+                      {members.length > 1 && <span className="muted small">{on}/{members.length}</span>}
+                    </label>
+                    {members.length > 1 && members.map((r) => (
+                      <label key={r.id} className="region-sub">
+                        <input type="checkbox" checked={regions.includes(r.id)} onChange={() => toggleRegion(r.id)} />
+                        <span>{r.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           </details>
           <Search index={index.current} onPick={pick} />
@@ -244,7 +345,17 @@ export default function App() {
           {selected ? (
             <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
           ) : tab === 'countries' ? (
-            <Countries data={countryData} error={countryDataError} />
+            <Countries
+              data={countryData}
+              error={countryDataError}
+              selected={countryCode}
+              onSelect={(code) => pickCountry(code, true)}
+              world={layers.world}
+              mode={layers.mode}
+              onModeChange={setMode}
+              onWorldChange={setWorld}
+              onShowWorld={showWorld}
+            />
           ) : tab === 'companies' ? (
             company ? (
               <CompanyDetail company={company} rank={rankById.get(company.id) ?? 99} onBack={() => setCompanyId(null)} onPickField={pick} />
@@ -263,6 +374,12 @@ export default function App() {
         <div className="focus-chip">
           Showing fields of <b>{company.short}</b>
           <button onClick={() => setCompanyId(null)} aria-label="Clear company focus">✕</button>
+        </div>
+      )}
+      {!company && layers.mode !== 'regions' && (
+        <div className="focus-chip">
+          <b>World energy</b> {layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}
+          <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
         </div>
       )}
 
@@ -292,7 +409,7 @@ function bbox(g: GeoJSON.Geometry): [number, number, number, number] {
   return [w, s, e, n];
 }
 
-function mergeSummaries(files: Summary[]): Summary {
+function mergeSummaries(files: Summary[], name?: string): Summary {
   if (files.length === 1) return files[0];
   const counts: Record<string, number> = {};
   const last12 = { oil: 0, gas: 0, ngl: 0, cond: 0, oe: 0 };
@@ -315,15 +432,21 @@ function mergeSummaries(files: Summary[]): Summary {
     }
   }
   const latest = [...files].sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt))[0];
+  // the GEM regions all carry the same caveat with different numbers – say it once
+  const gemNote = /^Field production is Global Energy Monitor/;
+  const notes = [...new Set(files.map((file) => file.note).filter((n): n is string => !!n && !gemNote.test(n)))];
+  if (files.some((file) => gemNote.test(file.note ?? ''))) {
+    notes.push('In the Global Energy Monitor regions, field production is GEM\'s latest annual estimate per field (reference years vary), not reported monthly data, and covers only the units GEM has estimates for; platforms there are satellite detections without names or operators.');
+  }
   return {
     ...latest,
     country: files.map((file) => file.country).join(','),
-    name: files.map((file) => file.name).join(' + '),
+    name: name ?? files.map((file) => file.name).join(' + '),
     source: [...new Set(files.map((file) => file.source))].join('; '),
     licence: [...new Set(files.map((file) => file.licence))].join('; '),
     fetchedAt: latest.fetchedAt,
     productionCutoff: [...new Set(files.map((file) => file.productionCutoff))].join(' / '),
-    note: files.map((file) => file.note).filter(Boolean).join(' '),
+    note: notes.join(' '),
     counts,
     last12,
     yearly: [...years.values()].sort((a, b) => a.y - b.y),

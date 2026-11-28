@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FACILITY_LABELS, HC_COLORS, HC_LABELS, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
+import WorldControls, { MapModeControl } from './WorldControls';
 
 const LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'fields', label: 'Fields' },
@@ -30,84 +31,101 @@ export default function LayerControl({ state, onChange }: { state: LayerState; o
       </button>
       {open && (
         <div className="layers-body">
-          {LAYERS.map((l) => (
-            <label key={l.id} className="switch-row">
-              <input type="checkbox" checked={state.visible[l.id]} onChange={() => toggle(l.id)} />
-              <span className="switch" />
-              <span>{l.label}</span>
-              {l.hint && <span className="muted small"> {l.hint}</span>}
-            </label>
-          ))}
-          <label className="switch-row">
-            <input type="checkbox" checked={state.showInactive} onChange={() => set({ showInactive: !state.showInactive })} />
-            <span className="switch" />
-            <span>Show shut down / removed</span>
-          </label>
+          <div className="kicker">Map shows</div>
+          <MapModeControl mode={state.mode} onChange={(mode) => set({ mode })} />
 
-          <div className="sep" />
-          <div className="kicker">Colour fields by</div>
-          <div className="seg full">
-            <button className={state.fieldColor === 'hc' ? 'on' : ''} onClick={() => set({ fieldColor: 'hc' })}>Hydrocarbon</button>
-            <button className={state.fieldColor === 'production' ? 'on' : ''} onClick={() => set({ fieldColor: 'production' })}>Production</button>
-          </div>
-
-          <div className="legend">
-            {state.fieldColor === 'hc' ? (
-              Object.entries(HC_COLORS).map(([k, c]) => (
-                <span key={k}><i style={{ background: c }} />{HC_LABELS[k]}</span>
-              ))
-            ) : (
-              <div className="ramp-wrap">
-                <div className="ramp" style={{ background: `linear-gradient(90deg, ${PROD_RAMP.map(([, c]) => c).join(',')})` }} />
-                <div className="ramp-labels small muted">
-                  <span>0</span><span>2</span><span>15</span><span>40+ MSm³ o.e./yr</span>
-                </div>
-              </div>
-            )}
-          </div>
-          {(state.visible.facilities || state.visible.subsea) && (
-            <div className="legend">
-              {Object.entries(FACILITY_LABELS)
-                .filter(([k]) => k !== 'other')
-                .map(([k, label]) => (
-                  <span key={k} className="legend-icon"><img src={iconDataUrl(k)} alt="" />{label}</span>
-                ))}
-              <span className="legend-icon"><i className="ring" style={{ borderColor: PROCESSING_RING }} />Gold ring = processing</span>
-            </div>
+          {state.mode !== 'regions' && (
+            <>
+              <div className="sep" />
+              <div className="kicker">World energy</div>
+              <WorldControls world={state.world} onChange={(patch) => set({ world: { ...state.world, ...patch } })} />
+            </>
           )}
-          {state.visible.pipelines && (
-            <div className="legend">
-              {Object.entries(PIPE_COLORS).map(([k, c]) => (
-                <span key={k}><i className="line" style={{ background: c }} />{k}</span>
+
+          {state.mode !== 'world' && (
+            <>
+              <div className="sep" />
+              <div className="kicker">Infrastructure</div>
+              {LAYERS.map((l) => (
+                <label key={l.id} className="switch-row">
+                  <input type="checkbox" checked={state.visible[l.id]} onChange={() => toggle(l.id)} />
+                  <span className="switch" />
+                  <span>{l.label}</span>
+                  {l.hint && <span className="muted small"> {l.hint}</span>}
+                </label>
               ))}
-            </div>
-          )}
+              <label className="switch-row">
+                <input type="checkbox" checked={state.showInactive} onChange={() => set({ showInactive: !state.showInactive })} />
+                <span className="switch" />
+                <span>Show shut down / removed</span>
+              </label>
 
-          <div className="sep" />
-          <div className="kicker">Global filters</div>
-          <label className="filter-control">
-            <span>Minimum production <b>{state.minProductionKboed ? `${state.minProductionKboed} kboe/d` : 'Any'}</b></span>
-            <input
-              type="range"
-              min="0"
-              max="2000"
-              step="25"
-              value={state.minProductionKboed}
-              onChange={(e) => set({ minProductionKboed: Number(e.target.value) })}
-            />
-          </label>
-          <label className="filter-control">
-            <span>Minimum field area <b>{state.minAreaKm2 ? `${state.minAreaKm2} km²` : 'Any'}</b></span>
-            <input
-              type="range"
-              min="0"
-              max="5000"
-              step="25"
-              value={state.minAreaKm2}
-              onChange={(e) => set({ minAreaKm2: Number(e.target.value) })}
-            />
-          </label>
-          <div className="small muted">Fields without polygon geometry remain visible.</div>
+              <div className="sep" />
+              <div className="kicker">Colour fields by</div>
+              <div className="seg full">
+                <button className={state.fieldColor === 'hc' ? 'on' : ''} onClick={() => set({ fieldColor: 'hc' })}>Hydrocarbon</button>
+                <button className={state.fieldColor === 'production' ? 'on' : ''} onClick={() => set({ fieldColor: 'production' })}>Production</button>
+              </div>
+
+              <div className="legend">
+                {state.fieldColor === 'hc' ? (
+                  Object.entries(HC_COLORS).map(([k, c]) => (
+                    <span key={k}><i style={{ background: c }} />{HC_LABELS[k]}</span>
+                  ))
+                ) : (
+                  <div className="ramp-wrap">
+                    <div className="ramp" style={{ background: `linear-gradient(90deg, ${PROD_RAMP.map(([, c]) => c).join(',')})` }} />
+                    <div className="ramp-labels small muted">
+                      <span>0</span><span>2</span><span>15</span><span>40+ MSm³ o.e./yr</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {(state.visible.facilities || state.visible.subsea) && (
+                <div className="legend">
+                  {Object.entries(FACILITY_LABELS)
+                    .filter(([k]) => k !== 'other')
+                    .map(([k, label]) => (
+                      <span key={k} className="legend-icon"><img src={iconDataUrl(k)} alt="" />{label}</span>
+                    ))}
+                  <span className="legend-icon"><i className="ring" style={{ borderColor: PROCESSING_RING }} />Gold ring = processing</span>
+                </div>
+              )}
+              {state.visible.pipelines && (
+                <div className="legend">
+                  {Object.entries(PIPE_COLORS).map(([k, c]) => (
+                    <span key={k}><i className="line" style={{ background: c }} />{k}</span>
+                  ))}
+                </div>
+              )}
+
+              <div className="sep" />
+              <div className="kicker">Global filters</div>
+              <label className="filter-control">
+                <span>Minimum production <b>{state.minProductionKboed ? `${state.minProductionKboed} kboe/d` : 'Any'}</b></span>
+                <input
+                  type="range"
+                  min="0"
+                  max="2000"
+                  step="25"
+                  value={state.minProductionKboed}
+                  onChange={(e) => set({ minProductionKboed: Number(e.target.value) })}
+                />
+              </label>
+              <label className="filter-control">
+                <span>Minimum field area <b>{state.minAreaKm2 ? `${state.minAreaKm2} km²` : 'Any'}</b></span>
+                <input
+                  type="range"
+                  min="0"
+                  max="5000"
+                  step="25"
+                  value={state.minAreaKm2}
+                  onChange={(e) => set({ minAreaKm2: Number(e.target.value) })}
+                />
+              </label>
+              <div className="small muted">Fields without polygon geometry remain visible.</div>
+            </>
+          )}
 
           <div className="sep" />
           <div className="kicker">Basemap</div>

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Interactive map of oil & gas fields, facilities, pipelines and production – Norway, UK and the Middle East, growing to the whole world.",
+  "description": "Interactive map of oil & gas fields, facilities, pipelines and production – Norway, UK and GEM-backed regions covering the rest of the world, plus country production/consumption and trade flows.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -11,9 +11,11 @@
     "fetch:no": "node scripts/fetch-sodir.mjs",
     "fetch:uk": "node scripts/fetch-nsta.mjs",
     "fetch:me": "node scripts/fetch-gem.mjs me",
+    "fetch:gem": "node scripts/fetch-gem.mjs all",
     "fetch:countries": "node scripts/fetch-countries.mjs",
-    "fetch:world": "npm run fetch:countries && node scripts/fetch-gem.mjs world",
-    "fetch:all": "npm run fetch:no && npm run fetch:uk && npm run fetch:me && npm run fetch:world"
+    "fetch:trade": "node scripts/fetch-trade.mjs",
+    "fetch:world": "npm run fetch:countries && npm run fetch:trade",
+    "fetch:all": "npm run fetch:no && npm run fetch:uk && npm run fetch:gem && npm run fetch:world"
   },
   "dependencies": {
     "maplibre-gl": "^5.6.0",

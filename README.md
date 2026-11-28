@@ -2,8 +2,10 @@
 
 Interactive map of oil & gas fields, infrastructure, companies and production – inspired by
 [Electricity Maps](https://app.electricitymaps.com). Covers the **Norwegian Continental Shelf**
-(Sodir), the **UK Continental Shelf** (NSTA), the **Middle East**, and GEM-tracked countries
-worldwide. Select several regions together to compare their fields and infrastructure on one map.
+(Sodir), the **UK Continental Shelf** (NSTA) and – via Global Energy Monitor – the rest of the world
+split into regions (Rest of Europe, Middle East, Russia & Caspian, Africa, Canada, United States,
+Mexico, South & Central America, Asia, Australia & Oceania). Regions are grouped by continent in the
+picker; select one, a whole continent, or any mix to compare them on one map.
 
 ## Features
 * Dark/light vector map (MapLibre GL) with toggleable layers: fields, **production bubbles**
@@ -14,22 +16,27 @@ worldwide. Select several regions together to compare their fields and infrastru
 * **Companies** tab: who produces? Treemap + ranking by equity production, operated production or
   net reserves, concentration (top-3 share, HHI). Click a company → its portfolio is highlighted on
   the map and bubbles shrink to its net share.
-* **Countries** tab: compare annual oil and gas production with consumption; rank the largest
-  producers or consumers worldwide.
-* Map filters for minimum field production and minimum field-polygon area, useful when viewing
-  several regions or global coverage.
+* **Countries** tab and **World energy** map layers: a country choropleth coloured by net balance
+  (production − consumption), production or consumption for oil, gas or both, and **animated trade
+  flows** (crude, oil products, pipeline gas, LNG) drawn as arcs from exporter to importer with
+  width ∝ volume. A **Map shows** switch at the top of the Layers panel (and in the Countries tab)
+  chooses between *Infrastructure*, *World energy* or *Both*, so the global layers never have to
+  compete with fields and platforms. Click a country for its production/consumption and trading
+  partners; rank the largest producers, consumers, net exporters and net importers.
+* Map filters for minimum field production, minimum field-polygon area and minimum trade flow,
+  useful when viewing several regions or the whole world.
 * Region overview: production, oil/gas split, history, largest fields.
-* Search, shareable URLs (`?region=uk&id=uk-field-buzzard`, `?company=aker-bp-asa`, `#map=zoom/lat/lng`),
-  mobile bottom-sheet layout.
+* Search, shareable URLs (`?region=uk,eu&id=uk-field-buzzard`, `?company=aker-bp-asa`,
+  `?country=RUS`, `#map=zoom/lat/lng`), mobile bottom-sheet layout.
 
 ## Regions
 | Region | Source | Production | Infrastructure |
 |---|---|---|---|
 | Norway (`no`) | Sodir FactPages/FactMaps, NLOD 2.0 | monthly per field since 1971, reserves | fields, discoveries, facilities, pipelines, wellbores, licences |
 | United Kingdom (`uk`) | NSTA Open Data + PPRS, OGL v3 | monthly per field since 1975 | fields (with equity), platforms/FPSOs/terminals, subsea, pipelines, wellbores, licences |
-| Middle East (`me`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs platforms, CC BY 4.0 | one annual estimate per field (GEM) | field outlines, oil & gas pipelines, satellite-detected platforms |
-| Global coverage (`world`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs, CC BY 4.0 | annual field estimates | fields, oil & gas pipelines, satellite-detected platforms; excludes NO, UK and Middle East to avoid duplicates |
-| Country comparison | Energy Institute / U.S. EIA via Our World in Data, CC BY 4.0 | annual oil & gas production and consumption, TWh | all countries with available data |
+| GEM regions: Rest of Europe (`eu`), Middle East (`me`), Russia & Caspian (`cis`), Africa (`af`), Canada (`ca`), United States (`us`), Mexico (`mx`), South & Central America (`sa`), Asia (`asia`), Australia & Oceania (`au`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs platforms, CC BY 4.0 | one annual estimate per field (GEM) | field outlines, oil & gas pipelines, satellite-detected platforms. Country lists live in `scripts/fetch-gem.mjs` |
+| Country comparison / choropleth | Energy Institute / U.S. EIA via Our World in Data, CC BY 4.0 | annual oil & gas production and consumption, TWh | Natural Earth 1:110m outlines (public domain) |
+| Trade flows | Energy Institute Statistical Review of World Energy (reproduced with attribution) | oil inter-area movements (crude, products; Mt/yr), gas trade by pipeline and LNG (bcm/yr) | – |
 
 ## Run
 ```bash
@@ -39,14 +46,16 @@ npm run dev
 
 ## Refresh the data snapshots
 ```bash
-npm run fetch:no    # Norway  – scripts/fetch-sodir.mjs  (~2 min)
-npm run fetch:uk    # UK      – scripts/fetch-nsta.mjs   (~3 min, 136k PPRS rows)
-npm run fetch:me    # Middle East – scripts/fetch-gem.mjs me (downloads ~170 MB once into .cache/)
-npm run fetch:world # Country energy totals + GEM data for the rest of the world
-npm run fetch:countries # Refresh only country production/consumption data
+npm run fetch:no        # Norway  – scripts/fetch-sodir.mjs  (~2 min)
+npm run fetch:uk        # UK      – scripts/fetch-nsta.mjs   (~3 min, 136k PPRS rows)
+npm run fetch:gem       # all GEM regions – scripts/fetch-gem.mjs all (downloads ~170 MB once into .cache/)
+node scripts/fetch-gem.mjs me   # …or a single GEM region (me, eu, cis, af, ca, us, mx, sa, asia, au)
+npm run fetch:countries # country production/consumption (OWID)
+npm run fetch:trade     # country outlines + oil/gas trade flows (Natural Earth, Energy Institute workbook)
+npm run fetch:world     # = fetch:countries + fetch:trade
 npm run fetch:all
 ```
-(Behind an HTTPS proxy, Node ≥ 22.21 needs `NODE_USE_ENV_PROXY=1`. `fetch:me` needs Node ≥ 22.13 for
+(Behind an HTTPS proxy, Node ≥ 22.21 needs `NODE_USE_ENV_PROXY=1`. `fetch:gem` needs Node ≥ 22.13 for
 the built-in `node:sqlite`.)
 Snapshots are written to `public/data/<region>/` and committed, so the app is fully static and can be
 hosted anywhere (e.g. GitHub Pages: `BASE=/oil-gas-map/ npm run build`).
@@ -54,14 +63,16 @@ hosted anywhere (e.g. GitHub Pages: `BASE=/oil-gas-map/ npm run build`).
 ## Structure
 ```
 scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation
+scripts/xlsx.mjs          dependency-free .xlsx reader (zip + sheet XML) for the Energy Institute workbook
 scripts/fetch-sodir.mjs   Sodir (NO) → normalised GeoJSON/JSON (fields, facilities, pipelines, companies …)
 scripts/fetch-nsta.mjs    NSTA (UK) → same files
-scripts/fetch-gem.mjs     Global Energy Monitor + OOGPs → Middle East and wider-world snapshots
+scripts/fetch-gem.mjs     Global Energy Monitor + OOGPs → one snapshot per GEM region (country lists inside)
 scripts/fetch-countries.mjs OWID/Energy Institute/EIA → annual country production & consumption
-public/data/<region>/     static data snapshot per region
-src/config/regions.ts     region registry (add DK, NL, US-GoM … here)
-src/map/                  MapLibre view, layer styles, facility icons
-src/components/           sidebar panels, charts, companies, gallery, layer control
+scripts/fetch-trade.mjs   Natural Earth outlines + Energy Institute trade matrices → countries.geojson, trade.json
+public/data/<region>/     static data snapshot per region; public/data/{countries.json,countries.geojson,trade.json} are global
+src/config/regions.ts     region registry with continent groups (add DK, NL, US-GoM … here)
+src/map/                  MapLibre view, layer styles, facility icons, world layers (choropleth + animated flows)
+src/components/           sidebar panels, charts, companies, countries, gallery, layer control
 docs/DATA_SOURCES.md      open data providers (national regulators, OGIM, GEM …) and roadmap
 ```
 
@@ -69,8 +80,12 @@ docs/DATA_SOURCES.md      open data providers (national regulators, OGIM, GEM �
 * Norway: © Norwegian Offshore Directorate (Sodir), [NLOD 2.0](https://data.norge.no/nlod/en/2.0).
 * United Kingdom: contains information provided by the North Sea Transition Authority,
   [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
-* Middle East: © [Global Energy Monitor](https://globalenergymonitor.org/) (GOGET, GOIT, GGIT) and the
+* GEM regions: © [Global Energy Monitor](https://globalenergymonitor.org/) (GOGET, GOIT, GGIT) and the
   [OOGPs](https://doi.org/10.5281/zenodo.18350974) platform dataset, CC BY 4.0.
+* Country production & consumption: [Our World in Data](https://ourworldindata.org/fossil-fuels) (CC BY 4.0),
+  based on the Energy Institute Statistical Review and U.S. EIA.
+* Trade flows: [Energy Institute Statistical Review of World Energy](https://www.energyinst.org/statistical-review),
+  © Energy Institute, reproduced with attribution. Country outlines: [Natural Earth](https://www.naturalearthdata.com/), public domain.
 * Photos: Wikimedia Commons – licence & author shown per image.
 * Basemap: © OpenStreetMap contributors, © CARTO.
 

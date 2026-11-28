@@ -19,38 +19,103 @@
  *     12 months so the app's charts and "last 12 months" figures work; it is not a time series
  *   - no wellbores, licences or reserves
  *
- * Usage: npm run fetch:me | npm run fetch:world (the latter refreshes country codes first)
+ * Usage: node scripts/fetch-gem.mjs <region> | all   (regions: see GEM_REGIONS below; `npm run fetch:gem` builds all)
+ *
+ * The world outside Norway and the UK is split into GEM-backed regions by country so that each
+ * snapshot stays small enough to load as plain GeoJSON. Every GEM country must belong to exactly
+ * one region; the script warns about countries that are not assigned (new in the GEM feed).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { inflateRawSync } from 'node:zlib';
 import {
   areaKm2, buildCompanies, compactProduction, distKm, fc, feature, fieldPoints, labelPoint, makeLog, pointInGeometry, round, slug, writer,
 } from './lib.mjs';
+import { zipEntries } from './xlsx.mjs';
 
-const REGIONS = {
+/** GEM country name → ISO 3166-1 alpha-2, grouped into the app's regions (ids match src/config/regions.ts). */
+export const GEM_REGIONS = {
   me: {
-    id: 'me',
     name: 'Middle East',
     countries: {
       'Saudi Arabia': 'SA', 'United Arab Emirates': 'AE', Qatar: 'QA', Kuwait: 'KW', Iraq: 'IQ', Iran: 'IR', Oman: 'OM', Bahrain: 'BH',
-      Yemen: 'YE', Syria: 'SY', Israel: 'IL', Jordan: 'JO', Lebanon: 'LB',
+      Yemen: 'YE', Syria: 'SY', Israel: 'IL', Jordan: 'JO', Lebanon: 'LB', Palestine: 'PS',
     },
   },
-  world: {
-    id: 'world',
-    name: 'Global coverage (excluding Norway, UK and Middle East)',
-    countries: {},
+  eu: {
+    name: 'Europe (excl. Norway & UK)',
+    simplify: true,
+    countries: {
+      Netherlands: 'NL', Denmark: 'DK', Germany: 'DE', Poland: 'PL', Italy: 'IT', Romania: 'RO', Ireland: 'IE', France: 'FR', Spain: 'ES',
+      Portugal: 'PT', Belgium: 'BE', Austria: 'AT', Hungary: 'HU', Croatia: 'HR', Bulgaria: 'BG', Greece: 'GR', Albania: 'AL', Serbia: 'RS',
+      'Bosnia and Herzegovina': 'BA', 'North Macedonia': 'MK', Montenegro: 'ME', Kosovo: 'XK', Slovenia: 'SI', Slovakia: 'SK', Czechia: 'CZ',
+      'Czech Republic': 'CZ', Lithuania: 'LT', Latvia: 'LV', Estonia: 'EE', Finland: 'FI', Sweden: 'SE', Switzerland: 'CH', Iceland: 'IS',
+      'Faroe Islands': 'FO', Ukraine: 'UA', Moldova: 'MD', Belarus: 'BY', Türkiye: 'TR', Turkey: 'TR', Cyprus: 'CY', Malta: 'MT', Luxembourg: 'LU',
+    },
+  },
+  cis: {
+    name: 'Russia & Caspian',
+    simplify: true,
+    countries: {
+      Russia: 'RU', Kazakhstan: 'KZ', Azerbaijan: 'AZ', Turkmenistan: 'TM', Uzbekistan: 'UZ', Georgia: 'GE', Armenia: 'AM', Kyrgyzstan: 'KG',
+      Tajikistan: 'TJ', Mongolia: 'MN',
+    },
+  },
+  af: {
+    name: 'Africa',
+    simplify: true,
+    countries: {
+      Nigeria: 'NG', Egypt: 'EG', Algeria: 'DZ', Angola: 'AO', Libya: 'LY', Tanzania: 'TZ', 'Republic of the Congo': 'CG',
+      'Democratic Republic of the Congo': 'CD', Mozambique: 'MZ', "Côte d'Ivoire": 'CI', 'South Sudan': 'SS', Sudan: 'SD', Chad: 'TD',
+      Namibia: 'NA', 'South Africa': 'ZA', Mauritania: 'MR', Ethiopia: 'ET', Uganda: 'UG', Senegal: 'SN', Tunisia: 'TN', Cameroon: 'CM',
+      Ghana: 'GH', Kenya: 'KE', Gabon: 'GA', 'Equatorial Guinea': 'GQ', Zimbabwe: 'ZW', Morocco: 'MA', Madagascar: 'MG', Niger: 'NE',
+      Benin: 'BJ', Togo: 'TG', Liberia: 'LR', 'Sierra Leone': 'SL', Guinea: 'GN', 'Guinea-Bissau': 'GW', 'The Gambia': 'GM', Gambia: 'GM',
+      Mali: 'ML', 'Burkina Faso': 'BF', Eritrea: 'ER', Djibouti: 'DJ', Somalia: 'SO', Rwanda: 'RW', Burundi: 'BI', Zambia: 'ZM', Malawi: 'MW',
+      Botswana: 'BW', Eswatini: 'SZ', Lesotho: 'LS', 'Western Sahara': 'EH', 'Central African Republic': 'CF', 'São Tomé and Príncipe': 'ST',
+      'Sao Tome and Principe': 'ST', Seychelles: 'SC', Mauritius: 'MU', Comoros: 'KM', 'Cape Verde': 'CV', 'Cabo Verde': 'CV',
+    },
+  },
+  ca: { name: 'Canada', simplify: true, countries: { Canada: 'CA' } },
+  us: { name: 'United States', simplify: true, countries: { 'United States': 'US', 'United States of America': 'US' } },
+  mx: { name: 'Mexico', simplify: true, countries: { Mexico: 'MX' } },
+  sa: {
+    name: 'South & Central America',
+    simplify: true,
+    countries: {
+      Argentina: 'AR', Brazil: 'BR', Colombia: 'CO', Peru: 'PE', Venezuela: 'VE', Guyana: 'GY', Ecuador: 'EC', 'Trinidad and Tobago': 'TT',
+      Bolivia: 'BO', Suriname: 'SR', Cuba: 'CU', Chile: 'CL', Barbados: 'BB', Jamaica: 'JM', Guatemala: 'GT', 'Falkland Islands': 'FK',
+      Uruguay: 'UY', Paraguay: 'PY', Belize: 'BZ', Honduras: 'HN', 'El Salvador': 'SV', Nicaragua: 'NI', 'Costa Rica': 'CR', Panama: 'PA',
+      'Dominican Republic': 'DO', Haiti: 'HT', Bahamas: 'BS', 'Puerto Rico': 'PR', Aruba: 'AW', Curaçao: 'CW', Grenada: 'GD',
+      'French Guiana': 'GF', 'Saint Lucia': 'LC', 'Saint Vincent and the Grenadines': 'VC', 'Antigua and Barbuda': 'AG', Dominica: 'DM',
+      'Saint Kitts and Nevis': 'KN', Bermuda: 'BM', 'Cayman Islands': 'KY', Martinique: 'MQ', Guadeloupe: 'GP', Greenland: 'GL',
+    },
+  },
+  asia: {
+    name: 'Asia',
+    simplify: true,
+    countries: {
+      China: 'CN', Indonesia: 'ID', Malaysia: 'MY', India: 'IN', Thailand: 'TH', Pakistan: 'PK', Vietnam: 'VN', Brunei: 'BN', Bangladesh: 'BD',
+      Myanmar: 'MM', 'Timor-Leste': 'TL', Philippines: 'PH', Japan: 'JP', 'South Korea': 'KR', 'North Korea': 'KP', Taiwan: 'TW',
+      Afghanistan: 'AF', 'Sri Lanka': 'LK', Nepal: 'NP', Cambodia: 'KH', Laos: 'LA', Singapore: 'SG', 'Hong Kong': 'HK', Bhutan: 'BT',
+      Maldives: 'MV',
+    },
+  },
+  au: {
+    name: 'Australia & Oceania',
+    simplify: true,
+    countries: {
+      Australia: 'AU', 'New Zealand': 'NZ', 'Papua New Guinea': 'PG', Fiji: 'FJ', 'Solomon Islands': 'SB', Vanuatu: 'VU', 'New Caledonia': 'NC',
+      'French Southern Territories': 'TF', Tonga: 'TO', Samoa: 'WS', Palau: 'PW', Micronesia: 'FM', 'Marshall Islands': 'MH', Kiribati: 'KI',
+      Nauru: 'NR', Tuvalu: 'TV', Guam: 'GU',
+    },
   },
 };
-const REGION = REGIONS[process.argv[2] ?? 'me'];
-if (!REGION) throw new Error(`unknown region ${process.argv[2]} – one of ${Object.keys(REGIONS)}`);
-const EXCLUDED_COUNTRIES = new Set([
-  'Norway',
-  'United Kingdom',
-  ...Object.keys(REGIONS.me.countries),
-]);
+/** Countries covered by a national regulator snapshot instead of GEM. */
+const NATIONAL_SOURCE_COUNTRIES = new Set(['Norway', 'United Kingdom']);
+
+const arg = process.argv[2] ?? 'me';
+const REGION_IDS = arg === 'all' ? Object.keys(GEM_REGIONS) : [arg];
+for (const id of REGION_IDS) if (!GEM_REGIONS[id]) throw new Error(`unknown region ${id} – one of ${Object.keys(GEM_REGIONS)}, all`);
 
 const URLS = {
   gogetAreas: 'https://raw.githubusercontent.com/GlobalEnergyMonitor/goit-ggit-interim-maps/main/trackers/ggit-goget/goget_areas_latest.geojson',
@@ -60,9 +125,7 @@ const URLS = {
   oogps: 'https://zenodo.org/api/records/18350974/files/OOGPs_v1.0.0.zip/content',
 };
 const CACHE = path.resolve('.cache/gem');
-const OUT = path.resolve(`public/data/${REGION.id}`);
 const log = makeLog('gem');
-const write = writer(OUT);
 const THIS_YEAR = new Date().getUTCFullYear();
 const BBL_PER_SM3 = 6.2898;
 
@@ -79,34 +142,22 @@ async function download(name, url) {
   }
   return p;
 }
-const loadJson = async (name, url) => JSON.parse(readFileSync(await download(name, url), 'utf8'));
+const jsonCache = new Map();
+const loadJson = async (name, url) => {
+  if (!jsonCache.has(name)) jsonCache.set(name, JSON.parse(readFileSync(await download(name, url), 'utf8')));
+  return jsonCache.get(name);
+};
 
-/** Minimal zip reader (stored / deflated entries) – enough for the OOGPs archive. */
+/** Extracts the first zip entry whose name matches – enough for the OOGPs archive. */
 function unzip(buf, match) {
-  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const cdSize = buf.readUInt32LE(eocd + 12), cdOff = buf.readUInt32LE(eocd + 16);
-  for (let o = cdOff; o < cdOff + cdSize; ) {
-    const nameLen = buf.readUInt16LE(o + 28), extraLen = buf.readUInt16LE(o + 30), commLen = buf.readUInt16LE(o + 32);
-    const name = buf.toString('utf8', o + 46, o + 46 + nameLen);
-    if (match.test(name)) {
-      const method = buf.readUInt16LE(o + 10), csize = buf.readUInt32LE(o + 20), usize = buf.readUInt32LE(o + 24), lho = buf.readUInt32LE(o + 42);
-      const start = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28);
-      return method === 8 ? inflateRawSync(buf.subarray(start, start + csize)) : buf.subarray(start, start + usize);
-    }
-    o += 46 + nameLen + extraLen + commLen;
-  }
+  for (const [name, read] of zipEntries(buf)) if (match.test(name)) return read();
   throw new Error(`zip entry ${match} not found`);
 }
 
 // ---- helpers ---------------------------------------------------------------
 
-let countryNames = Object.keys(REGION.countries);
 const splitCountries = (s) => String(s ?? '').split(/;\s*|,\s*/).map((c) => c.trim()).filter(Boolean);
-const inRegion = (...vals) => vals.some((v) => splitCountries(v).some((c) => countryNames.includes(c)));
-const acceptedInRegion = (...vals) =>
-  inRegion(...vals) &&
-  (REGION.id !== 'world' || !vals.some((v) => splitCountries(v).some((c) => EXCLUDED_COUNTRIES.has(c))));
-const regionCountry = (...vals) => vals.flatMap(splitCountries).find((c) => countryNames.includes(c)) ?? null;
+const ALL_GEM_COUNTRIES = new Set(Object.values(GEM_REGIONS).flatMap((r) => Object.keys(r.countries)));
 
 /** "Saudi Arabian Oil Co [100.0%]; TotalEnergies SE [30.0%]" → [{company, share}] */
 function parseOwners(s) {
@@ -169,6 +220,17 @@ function simplifyPipelineGeometry(geometry) {
   return geometry;
 }
 
+/** ~50 m tolerance: invisible at the zoom levels where GEM outlines are shown, but 2–3× smaller files. */
+function simplifyFieldGeometry(geometry, tolerance = 0.0005) {
+  const ring = (r) => {
+    const s = simplifyPath(r, tolerance);
+    return s.length >= 4 ? s : r;
+  };
+  if (geometry.type === 'Polygon') return { ...geometry, coordinates: geometry.coordinates.map(ring) };
+  if (geometry.type === 'MultiPolygon') return { ...geometry, coordinates: geometry.coordinates.map((poly) => poly.map(ring)) };
+  return geometry;
+}
+
 const DIRECTIONAL = /^(north|south|east|west|greater|upper|lower|central|new|big|little)$/i;
 /** "Ahvaz-Asmari Oil Field (Khuzestan, Iran)" → "Ahvaz-Asmari"; keeps "North Field" */
 function fieldName(raw) {
@@ -199,23 +261,24 @@ const PIPE_PHASE = (s = '') => {
 
 // ---------------------------------------------------------------------------
 
-async function main() {
+async function buildRegion(regionId) {
+  const REGION = { id: regionId, ...GEM_REGIONS[regionId] };
+  const OUT = path.resolve(`public/data/${REGION.id}`);
+  const write = writer(OUT);
+  const countryNames = Object.keys(REGION.countries);
+  const inRegion = (...vals) => vals.some((v) => splitCountries(v).some((c) => countryNames.includes(c)));
+  // a unit shared with a national-source country (e.g. a cross-border field) belongs to that snapshot
+  const acceptedInRegion = (...vals) => inRegion(...vals) && !vals.some((v) => splitCountries(v).some((c) => NATIONAL_SOURCE_COUNTRIES.has(c)));
+  const regionCountry = (...vals) => vals.flatMap(splitCountries).find((c) => countryNames.includes(c)) ?? null;
+  const fieldGeometry = (g) => (REGION.simplify ? simplifyFieldGeometry(g) : g);
+  log(`=== ${REGION.id}: ${REGION.name} (${countryNames.length} countries)`);
+
   await rm(OUT, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });
 
   // ---- Fields (GOGET) ------------------------------------------------------
   const [areas, points] = await Promise.all([loadJson('goget_areas_latest.geojson', URLS.gogetAreas), loadJson('goget_map_latest.geojson', URLS.gogetPoints)]);
   const allUnits = [...areas.features, ...points.features].filter((f) => f.geometry);
-  if (REGION.id === 'world') {
-    const countrySnapshot = path.resolve('public/data/countries.json');
-    if (!existsSync(countrySnapshot)) throw new Error('Missing country data; run npm run fetch:countries first');
-    const owid = JSON.parse(readFileSync(countrySnapshot, 'utf8'));
-    const isoByName = new Map(owid.countries.map((c) => [c.name.toLowerCase(), c.code]));
-    const names = new Set(allUnits.flatMap((f) => splitCountries(f.properties.CountriesOrAreas)));
-    countryNames = [...names].filter((c) => c && !EXCLUDED_COUNTRIES.has(c)).sort();
-    REGION.countries = Object.fromEntries(countryNames.map((name) => [name, isoByName.get(name.toLowerCase()) ?? slug(name).toUpperCase()]));
-    log(`world countries: ${countryNames.length} (national-source countries and Middle East excluded)`);
-  }
   const units = allUnits.filter((f) => f.geometry && acceptedInRegion(f.properties.CountriesOrAreas));
   // the areas feed and the points feed are disjoint (points only for units without an outline), but be safe
   const seenProject = new Set();
@@ -281,7 +344,7 @@ async function main() {
       recoverableOe: null,
       url: p.Wiki || null,
     };
-    fieldFeatures.push(feature(f.geometry, props));
+    fieldFeatures.push(feature(fieldGeometry(f.geometry), props));
     fieldInfo.push({ ...props, licensees: owners.map((o) => ({ company: o.company, share: o.share ?? 0 })), monthly });
 
     await write(`fields/${id}.json`, {
@@ -322,7 +385,7 @@ async function main() {
       if (n > 1) id += `-${n}`;
       const dim = p.Diameter ? (/mm/i.test(p.DiameterUnits ?? '') ? round(Number(p.Diameter) / 25.4, 0) : round(Number(p.Diameter), 0)) : null;
       const owners = parseOwners(p.Owner);
-      const geometry = REGION.id === 'world' ? simplifyPipelineGeometry(f.geometry) : f.geometry;
+      const geometry = REGION.simplify ? simplifyPipelineGeometry(f.geometry) : f.geometry;
       pplFeatures.push(
         feature(geometry, {
           id: `${REGION.id}-pipeline-${id}`,
@@ -360,9 +423,6 @@ async function main() {
   db.close();
   const fieldCentres = fieldFeatures.map((f) => ({ f, c: labelPoint(f.geometry) }));
   const hostField = (pt) => {
-    // The global snapshot has thousands of fields; platform-to-field linking is only
-    // approximate and quadratic, so omit it at worldwide scale.
-    if (REGION.id === 'world') return null;
     const inside = fieldFeatures.find((f) => f.geometry.type !== 'Point' && pointInGeometry(pt, f.geometry));
     if (inside) return inside;
     let best = null, bestD = 15;
@@ -457,6 +517,19 @@ async function main() {
   });
 
   log('done →', OUT);
+}
+
+/** Warn about GEM countries that no region claims – they would silently be missing from the map. */
+async function checkCoverage() {
+  const [areas, points] = await Promise.all([loadJson('goget_areas_latest.geojson', URLS.gogetAreas), loadJson('goget_map_latest.geojson', URLS.gogetPoints)]);
+  const names = new Set([...areas.features, ...points.features].flatMap((f) => splitCountries(f.properties.CountriesOrAreas)));
+  const unassigned = [...names].filter((c) => !ALL_GEM_COUNTRIES.has(c) && !NATIONAL_SOURCE_COUNTRIES.has(c)).sort();
+  if (unassigned.length) log(`WARNING – GEM countries not assigned to any region: ${unassigned.join(', ')}`);
+}
+
+async function main() {
+  await checkCoverage();
+  for (const id of REGION_IDS) await buildRegion(id);
 }
 
 main().catch((e) => {

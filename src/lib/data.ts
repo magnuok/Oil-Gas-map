@@ -1,5 +1,5 @@
 import { DATA_BASE } from '../config/regions';
-import type { CompaniesFile, CountriesFile, FieldDetail, Summary } from '../types';
+import type { CompaniesFile, CountriesFile, CountryOutlineProps, FieldDetail, Summary, TradeFile } from '../types';
 
 const cache = new Map<string, Promise<unknown>>();
 
@@ -24,6 +24,9 @@ export const loadGeojson = (region: string, name: string) =>
   getJson<GeoJSON.FeatureCollection>(dataUrl(region, `${name}.geojson`));
 export const loadCompanies = (region: string) => getJson<CompaniesFile>(dataUrl(region, 'companies.json'));
 export const loadCountries = () => getJson<CountriesFile>(`${DATA_BASE}/countries.json`);
+export const loadCountryOutlines = () =>
+  getJson<GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, CountryOutlineProps>>(`${DATA_BASE}/countries.geojson`);
+export const loadTrade = () => getJson<TradeFile>(`${DATA_BASE}/trade.json`);
 
 /** Same slug as scripts/fetch-sodir.mjs → company id */
 export const companySlug = (s: string) =>

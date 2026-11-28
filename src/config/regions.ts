@@ -3,10 +3,17 @@
  * public/data/<id>/ produced by a fetch script in scripts/. All regions share
  * the same normalised schema (see src/types.ts), so adding a new country is a
  * matter of writing a new fetch script that outputs the same files.
+ *
+ * Regions are grouped by continent in the picker; several regions can be shown
+ * together. The GEM-backed regions are defined by country lists in scripts/fetch-gem.mjs.
  */
+export type RegionGroup = 'Europe' | 'Middle East' | 'Russia & Caspian' | 'Africa' | 'Americas' | 'Asia-Pacific';
+
 export interface Region {
   id: string;
   name: string;
+  /** Continent/area used to group regions in the picker */
+  group: RegionGroup;
   /** [west, south, east, north] */
   bbox: [number, number, number, number];
   available: boolean;
@@ -17,10 +24,20 @@ export interface Region {
   licence?: string;
 }
 
+const GEM = {
+  source: 'Global Energy Monitor (GOGET / GOIT / GGIT) & OOGPs platforms',
+  sourceShort: 'Global Energy Monitor',
+  sourceUrl: 'https://globalenergymonitor.org/',
+  licence: 'CC BY 4.0',
+} as const;
+
+export const REGION_GROUPS: RegionGroup[] = ['Europe', 'Middle East', 'Russia & Caspian', 'Africa', 'Americas', 'Asia-Pacific'];
+
 export const REGIONS: Region[] = [
   {
     id: 'no',
     name: 'Norway – Norwegian Continental Shelf',
+    group: 'Europe',
     bbox: [1.5, 56, 32, 74.5],
     available: true,
     source: 'Norwegian Offshore Directorate (Sodir)',
@@ -31,6 +48,7 @@ export const REGIONS: Region[] = [
   {
     id: 'uk',
     name: 'United Kingdom – UKCS',
+    group: 'Europe',
     bbox: [-9, 49.5, 3.5, 62],
     available: true,
     source: 'North Sea Transition Authority (NSTA)',
@@ -38,32 +56,23 @@ export const REGIONS: Region[] = [
     sourceUrl: 'https://opendata-nstauthority.hub.arcgis.com/',
     licence: 'OGL v3',
   },
-  {
-    id: 'me',
-    name: 'Middle East',
-    bbox: [34, 12, 64, 40],
-    available: true,
-    source: 'Global Energy Monitor (GOGET / GOIT / GGIT) & OOGPs platforms',
-    sourceShort: 'Global Energy Monitor',
-    sourceUrl: 'https://globalenergymonitor.org/',
-    licence: 'CC BY 4.0',
-  },
-  { id: 'dk', name: 'Denmark', bbox: [3, 54.5, 13, 58], available: false, source: 'Danish Energy Agency' },
-  { id: 'nl', name: 'Netherlands', bbox: [2.5, 51, 7.5, 56], available: false, source: 'NLOG / TNO' },
-  { id: 'us-gom', name: 'USA – Gulf of America', bbox: [-98, 23, -81, 31], available: false, source: 'BOEM / BSEE' },
-  { id: 'br', name: 'Brazil', bbox: [-50, -30, -32, 2], available: false, source: 'ANP' },
-  {
-    id: 'world',
-    name: 'Global coverage – GEM',
-    bbox: [-170, -60, 180, 80],
-    available: true,
-    source: 'Global Energy Monitor (GOGET / GOIT / GGIT) & OOGPs platforms',
-    sourceShort: 'Global Energy Monitor',
-    sourceUrl: 'https://globalenergymonitor.org/',
-    licence: 'CC BY 4.0',
-  },
+  { id: 'eu', name: 'Rest of Europe', group: 'Europe', bbox: [-10, 35, 42, 71], available: true, ...GEM },
+  { id: 'dk', name: 'Denmark', group: 'Europe', bbox: [3, 54.5, 13, 58], available: false, source: 'Danish Energy Agency' },
+  { id: 'nl', name: 'Netherlands', group: 'Europe', bbox: [2.5, 51, 7.5, 56], available: false, source: 'NLOG / TNO' },
+  { id: 'me', name: 'Middle East', group: 'Middle East', bbox: [34, 12, 64, 40], available: true, ...GEM },
+  { id: 'cis', name: 'Russia & Caspian', group: 'Russia & Caspian', bbox: [27, 36, 180, 78], available: true, ...GEM },
+  { id: 'af', name: 'Africa', group: 'Africa', bbox: [-20, -36, 52, 38], available: true, ...GEM },
+  { id: 'ca', name: 'Canada', group: 'Americas', bbox: [-141, 42, -52, 76], available: true, ...GEM },
+  { id: 'us', name: 'United States', group: 'Americas', bbox: [-168, 18, -66, 72], available: true, ...GEM },
+  { id: 'us-gom', name: 'USA – Gulf of America (BOEM)', group: 'Americas', bbox: [-98, 23, -81, 31], available: false, source: 'BOEM / BSEE' },
+  { id: 'mx', name: 'Mexico', group: 'Americas', bbox: [-118, 14, -86, 33], available: true, ...GEM },
+  { id: 'sa', name: 'South & Central America', group: 'Americas', bbox: [-92, -56, -34, 24], available: true, ...GEM },
+  { id: 'br', name: 'Brazil (ANP)', group: 'Americas', bbox: [-50, -30, -32, 2], available: false, source: 'ANP' },
+  { id: 'asia', name: 'Asia', group: 'Asia-Pacific', bbox: [60, -11, 146, 54], available: true, ...GEM },
+  { id: 'au', name: 'Australia & Oceania', group: 'Asia-Pacific', bbox: [110, -48, 180, 0], available: true, ...GEM },
 ];
 
 export const regionById = (id: string) => REGIONS.find((r) => r.id === id) ?? REGIONS[0];
+export const regionsInGroup = (group: RegionGroup) => REGIONS.filter((r) => r.group === group && r.available);
 
 export const DATA_BASE = `${import.meta.env.BASE_URL}data`;

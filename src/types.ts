@@ -67,13 +67,30 @@ export interface Summary {
 
 export type LayerId = 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
 
+export type WorldMetric = 'balance' | 'production' | 'consumption';
+export type WorldFuel = 'total' | 'oil' | 'gas';
+/** Global (region-independent) layers: country production/consumption and trade flows. */
+export interface WorldLayers {
+  countries: boolean;
+  flows: boolean;
+  metric: WorldMetric;
+  fuel: WorldFuel;
+  /** hide trade flows smaller than this (million tonnes of oil equivalent per year) */
+  minFlowMtoe: number;
+}
+
+/** What the map shows: regional infrastructure, the global energy layers, or both on top of each other. */
+export type MapMode = 'regions' | 'world' | 'both';
+
 export interface LayerState {
+  mode: MapMode;
   visible: Record<LayerId, boolean>;
   fieldColor: 'hc' | 'production';
   showInactive: boolean;
   basemap: 'dark' | 'light';
   minProductionKboed: number;
   minAreaKm2: number;
+  world: WorldLayers;
 }
 
 export interface CompanyField {
@@ -122,4 +139,47 @@ export interface CountriesFile {
   unit: string;
   note: string;
   countries: CountryEnergy[];
+}
+
+/** Country outline properties in public/data/countries.geojson (Natural Earth) */
+export interface CountryOutlineProps {
+  /** ISO 3166-1 alpha-3 */
+  code: string;
+  name: string;
+  /** label point */
+  lx: number;
+  ly: number;
+}
+
+export type TradeFuel = 'crude' | 'products' | 'pipeline' | 'lng';
+export interface TradeNode {
+  id: string;
+  name: string;
+  lon: number;
+  lat: number;
+  /** ISO3 when the node is a country */
+  code?: string;
+  /** EI regional aggregate such as "Other Asia Pacific" */
+  aggregate?: boolean;
+}
+export interface TradeFlow {
+  from: string;
+  to: string;
+  fuel: TradeFuel;
+  year: number;
+  value: number;
+  unit: string;
+  /** common energy scale for widths */
+  mtoe: number;
+}
+export interface TradeFile {
+  source: string;
+  sourceUrl: string;
+  licence: string;
+  fetchedAt: string;
+  years: { oil: number; gas: number };
+  units: Record<string, string>;
+  note: string;
+  nodes: TradeNode[];
+  flows: TradeFlow[];
 }

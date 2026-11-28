@@ -2,16 +2,22 @@ import { useEffect, useRef } from 'react';
 import maplibregl, { type GeoJSONSource, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { BASEMAPS, INTERACTIVE_LAYERS, LAYER_SOURCES, SOURCES, buildLayers, type SourceId } from './layers';
-import { loadGeojson } from '../lib/data';
-import type { BaseProps, LayerId, LayerState } from '../types';
+import { loadCountries, loadCountryOutlines, loadGeojson, loadTrade } from '../lib/data';
+import { countryMetric } from '../lib/energy';
+import type { BaseProps, LayerId, LayerState, CountriesFile } from '../types';
 import { REGIONS, regionById } from '../config/regions';
 import { addFacilityIcons } from './icons';
+import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFlowArrowIcons, buildCountriesData, buildFlowsData, buildWorldLayers, type CountryFeatureProps, type FlowFeatureProps } from './world';
 
 interface Props {
   regions: string[];
   layers: LayerState;
   selectedId: string | null;
   onSelect: (p: BaseProps | null) => void;
+  /** a country was clicked on the world choropleth (ISO3) */
+  onPickCountry: (code: string) => void;
+  /** ISO3 of the country highlighted on the choropleth */
+  selectedCountry: string | null;
   /** registers all loaded features (for search + fly-to) */
   onData: (source: SourceId, fc: GeoJSON.FeatureCollection) => void;
   flyTo: { bbox: [number, number, number, number]; key: number } | null;
@@ -19,6 +25,8 @@ interface Props {
   /** field id → company share (0–100) when a company is in focus */
   companyShares: Record<string, number> | null;
 }
+
+const PICK_ORDER = [...INTERACTIVE_LAYERS, ...WORLD_INTERACTIVE];
 
 /** A blank style used when ?basemap=none or when the basemap CDN is unreachable. */
 const BLANK: StyleSpecification = {
@@ -31,7 +39,7 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, layers, selectedId, onSelect, onData, flyTo, onHover, companyShares }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const regionIdsRef = useRef(regions);
@@ -42,10 +50,17 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
   const selectedRef = useRef<{ source: string; id: string } | null>(null);
   const selIdRef = useRef(selectedId);
   selIdRef.current = selectedId;
+  const selCountryRef = useRef(selectedCountry);
+  selCountryRef.current = selectedCountry;
+  const appliedCountry = useRef<string | null>(null);
   const sharesRef = useRef(companyShares);
   sharesRef.current = companyShares;
-  const cb = useRef({ onSelect, onData, onHover });
-  cb.current = { onSelect, onData, onHover };
+  const cb = useRef({ onSelect, onData, onHover, onPickCountry });
+  cb.current = { onSelect, onData, onHover, onPickCountry };
+  // world layer data (independent of the region, so it survives map re-creation)
+  const worldCountries = useRef<{ polygons: GeoJSON.FeatureCollection; labels: GeoJSON.FeatureCollection; energy: CountriesFile } | null>(null);
+  const worldFlowsFuel = useRef<string | null>(null);
+  const dashTimer = useRef<number | null>(null);
   // `map.isStyleLoaded()` can still be false inside `style.load` (sprite/glyphs pending),
   // so we track style readiness ourselves to avoid skipping the initial layer setup.
   const styleReady = useRef(false);
@@ -66,6 +81,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
     // a new region means a new data snapshot – drop everything cached for the previous one
     loaded.current.clear();
     selectedRef.current = null;
+    appliedCountry.current = null;
     appliedShares.current = {};
     // `hash: 'map'` would keep the previous region's camera; only honour it on first mount
     if (!firstInit.current) history.replaceState(null, '', location.pathname + location.search);
@@ -85,8 +101,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
-        customAttribution: regionConfigs
-          .map((r) => `Data © <a href="${r.sourceUrl ?? '#'}" target="_blank">${r.sourceShort ?? r.source ?? ''}</a>${r.licence ? ` (${r.licence})` : ''}`)
+        customAttribution: [...new Set(regionConfigs
+          .map((r) => `Data © <a href="${r.sourceUrl ?? '#'}" target="_blank">${r.sourceShort ?? r.source ?? ''}</a>${r.licence ? ` (${r.licence})` : ''}`))]
           .join(' · '),
       }),
     );
@@ -95,6 +111,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
     map.on('style.load', () => {
       styleReady.current = true;
       addFacilityIcons(map);
+      addFlowArrowIcons(map);
       syncLayers(map);
     });
     map.on('error', (e) => {
@@ -118,19 +135,22 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
         }
       }
       map.getCanvas().style.cursor = f ? 'pointer' : '';
-      cb.current.onHover(f ? { ...hoverText(asProps(f)), x: e.point.x, y: e.point.y } : null);
+      cb.current.onHover(f ? { ...hoverText(f, layersRef.current), x: e.point.x, y: e.point.y } : null);
     });
     map.on('mouseout', () => {
       clearHover();
       cb.current.onHover(null);
     });
     map.on('click', (e) => {
-      const f = pick(map, e.point);
-      cb.current.onSelect(f ? asProps(f) : null);
+      // flows are hover-only: a click goes to the country (or regional feature) underneath
+      const f = pick(map, e.point, (layerId) => layerId !== 'world-flows-hit');
+      if (f?.source === WORLD_SOURCES.countries) cb.current.onPickCountry((f.properties as CountryFeatureProps).code);
+      else cb.current.onSelect(f ? asProps(f) : null);
     });
 
     return () => {
       styleReady.current = false;
+      stopDashAnimation();
       map.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,6 +162,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
     const state = layersRef.current;
     const regionIds = regionIdsRef.current;
     const specs = buildLayers(state, !!sharesRef.current);
+    const showRegions = state.mode !== 'world';
+    const showWorld = state.mode !== 'regions';
 
     // sources needed by visible layers
     const needed = new Set<SourceId>();
@@ -177,16 +199,87 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
     }
 
     // Remove + re-add our layers so paint/filter updates apply (cheap: geojson sources stay).
+    if (showWorld) syncWorldSources(map);
+    const worldSpecs = showWorld ? buildWorldLayers(state.world, state.basemap === 'dark') : [];
+    for (const id of WORLD_LAYER_IDS) if (map.getLayer(id)) map.removeLayer(id);
     for (const { layer } of specs) if (map.getLayer(layer.id)) map.removeLayer(layer.id);
-    for (const { group, layer } of specs) {
-      if (!state.visible[group]) continue;
+    // world layers go underneath the regional data
+    const allSpecs = [...worldSpecs.map((layer) => ({ group: 'world' as const, layer })), ...(showRegions ? specs : [])];
+    for (const { group, layer } of allSpecs) {
+      if (group !== 'world' && !state.visible[group]) continue;
       if (!map.getSource((layer as { source: string }).source)) continue;
       // place our layers below the basemap's place labels when possible
-      const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !specs.some((s) => s.layer.id === l.id))?.id;
+      const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !allSpecs.some((s) => s.layer.id === l.id))?.id;
       map.addLayer(layer, layer.type === 'symbol' ? undefined : before);
     }
+    if (showWorld && state.world.flows) startDashAnimation(map);
+    else stopDashAnimation();
     applySelected(map);
     applyShares(map);
+  }
+
+  /** Lazily loads the global country / trade data the first time the world layers are switched on. */
+  function syncWorldSources(map: MLMap) {
+    const world = layersRef.current.world;
+    const ensure = (id: string, promoteId: string) => {
+      const created = !map.getSource(id);
+      if (created) map.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, promoteId });
+      return { source: map.getSource(id) as GeoJSONSource, created };
+    };
+    if (world.countries) {
+      const polygons = ensure(WORLD_SOURCES.countries, 'code');
+      const labels = ensure(WORLD_SOURCES.labels, 'code');
+      if (worldCountries.current) {
+        if (polygons.created) polygons.source.setData(worldCountries.current.polygons);
+        if (labels.created) labels.source.setData(worldCountries.current.labels);
+      } else {
+        Promise.all([loadCountryOutlines(), loadCountries()])
+          .then(([outlines, energy]) => {
+            worldCountries.current = { ...buildCountriesData(outlines, energy), energy };
+            if (mapRef.current === map && map.getSource(WORLD_SOURCES.countries)) {
+              polygons.source.setData(worldCountries.current.polygons);
+              labels.source.setData(worldCountries.current.labels);
+              applySelected(map);
+            }
+          })
+          .catch((error) => console.error('Unable to load country outlines', error));
+      }
+    }
+    if (world.flows) {
+      const flows = ensure(WORLD_SOURCES.flows, 'id');
+      const nodes = ensure(WORLD_SOURCES.nodes, 'id');
+      const key = world.fuel;
+      if (worldFlowsFuel.current !== key || flows.created || nodes.created) {
+        worldFlowsFuel.current = key;
+        loadTrade()
+          .then((trade) => {
+            if (mapRef.current !== map || worldFlowsFuel.current !== key || !map.getSource(WORLD_SOURCES.flows)) return;
+            const data = buildFlowsData(trade, world.fuel);
+            flows.source.setData(data.flows);
+            nodes.source.setData(data.nodes);
+          })
+          .catch((error) => console.error('Unable to load trade flows', error));
+      }
+    } else worldFlowsFuel.current = null;
+  }
+
+  function startDashAnimation(map: MLMap) {
+    if (dashTimer.current != null) return;
+    let step = 0;
+    const tick = () => {
+      if (mapRef.current !== map || !map.getLayer('world-flows-dash')) {
+        dashTimer.current = null;
+        return;
+      }
+      step = (step + 1) % DASH_SEQUENCE.length;
+      map.setPaintProperty('world-flows-dash', 'line-dasharray', DASH_SEQUENCE[step]);
+      dashTimer.current = window.setTimeout(tick, 70);
+    };
+    dashTimer.current = window.setTimeout(tick, 70);
+  }
+  function stopDashAnimation() {
+    if (dashTimer.current != null) window.clearTimeout(dashTimer.current);
+    dashTimer.current = null;
   }
 
   const appliedShares = useRef<Record<string, number>>({});
@@ -201,6 +294,11 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
   }
 
   function applySelected(map: MLMap) {
+    if (map.getSource(WORLD_SOURCES.countries)) {
+      if (appliedCountry.current) map.setFeatureState({ source: WORLD_SOURCES.countries, id: appliedCountry.current }, { selected: false });
+      if (selCountryRef.current) map.setFeatureState({ source: WORLD_SOURCES.countries, id: selCountryRef.current }, { selected: true });
+      appliedCountry.current = selCountryRef.current;
+    }
     const prev = selectedRef.current;
     if (prev && map.getSource(prev.source)) map.setFeatureState(prev, { selected: false });
     if (prev && prev.source === 'fields' && map.getSource('fieldpoints')) map.setFeatureState({ source: 'fieldpoints', id: prev.id }, { selected: false });
@@ -241,7 +339,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onData,
     const map = mapRef.current;
     if (map && styleReady.current) applySelected(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+  }, [selectedId, selectedCountry]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -265,8 +363,8 @@ const kindToSource: Record<string, SourceId> = {
   licence: 'licences',
 };
 
-function pick(map: MLMap, point: maplibregl.Point): MapGeoJSONFeature | undefined {
-  const layers = INTERACTIVE_LAYERS.filter((l) => map.getLayer(l));
+function pick(map: MLMap, point: maplibregl.Point, include: (layerId: string) => boolean = () => true): MapGeoJSONFeature | undefined {
+  const layers = PICK_ORDER.filter((l) => include(l) && map.getLayer(l));
   if (!layers.length) return;
   const r = 6;
   const feats = map.queryRenderedFeatures(
@@ -277,7 +375,7 @@ function pick(map: MLMap, point: maplibregl.Point): MapGeoJSONFeature | undefine
     { layers },
   );
   // queryRenderedFeatures returns top-most first; enforce our own priority
-  feats.sort((a, b) => INTERACTIVE_LAYERS.indexOf(a.layer.id) - INTERACTIVE_LAYERS.indexOf(b.layer.id));
+  feats.sort((a, b) => PICK_ORDER.indexOf(a.layer.id) - PICK_ORDER.indexOf(b.layer.id));
   return feats[0];
 }
 
@@ -287,7 +385,25 @@ function asProps(f: MapGeoJSONFeature): BaseProps {
   return f.source === 'fieldpoints' ? { ...p, kind: 'field' } : p;
 }
 
-function hoverText(p: BaseProps): { name: string; sub: string } {
+const twh = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v).toLocaleString('en')} TWh`);
+
+function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub: string } {
+  if (f.source === WORLD_SOURCES.flows) {
+    const p = f.properties as FlowFeatureProps;
+    return { name: p.name, sub: p.sub };
+  }
+  if (f.source === WORLD_SOURCES.countries) {
+    const p = f.properties as CountryFeatureProps;
+    const { fuel } = state.world;
+    const c = { code: p.code, name: p.name, oilProductionTwh: p.oilProd ?? undefined, gasProductionTwh: p.gasProd ?? undefined, oilConsumptionTwh: p.oilCons ?? undefined, gasConsumptionTwh: p.gasCons ?? undefined };
+    const net = countryMetric(c, fuel, 'balance');
+    const fuelLabel = fuel === 'total' ? 'oil + gas' : fuel;
+    return {
+      name: p.name,
+      sub: `${fuelLabel} · produces ${twh(countryMetric(c, fuel, 'production'))} · consumes ${twh(countryMetric(c, fuel, 'consumption'))}${net == null ? '' : ` · net ${net >= 0 ? 'exporter' : 'importer'} ${twh(Math.abs(net))}`}`,
+    };
+  }
+  const p = asProps(f);
   const kindLabel: Record<string, string> = {
     field: 'Field',
     discovery: 'Discovery',
