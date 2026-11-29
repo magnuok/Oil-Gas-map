@@ -11,7 +11,7 @@ const LABEL: Record<string, string> = {
   wellbore: 'Wellbore',
 };
 
-export default function Search({ index, onPick }: { index: Map<string, GeoJSON.Feature>; onPick: (id: string) => void }) {
+export default function Search({ index, onPick, onFocus }: { index: Map<string, GeoJSON.Feature>; onPick: (id: string) => void; onFocus?: () => void }) {
   const [q, setQ] = useState('');
   const [focus, setFocus] = useState(false);
 
@@ -29,6 +29,13 @@ export default function Search({ index, onPick }: { index: Map<string, GeoJSON.F
     return out.sort((a, b) => a.score - b.score).slice(0, 12).map((x) => x.p);
   }, [q, index]);
 
+  const choose = (id: string) => {
+    onPick(id);
+    setQ('');
+    // close the on-screen keyboard so the map is visible again
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+
   return (
     <div className="search">
       <input
@@ -36,13 +43,17 @@ export default function Search({ index, onPick }: { index: Map<string, GeoJSON.F
         placeholder="Search fields, platforms, pipelines…"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        onFocus={() => setFocus(true)}
+        enterKeyHint="search"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        onFocus={() => {
+          setFocus(true);
+          onFocus?.();
+        }}
         onBlur={() => setTimeout(() => setFocus(false), 150)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && results[0]) {
-            onPick(results[0].id);
-            setQ('');
-          }
+          if (e.key === 'Enter' && results[0]) choose(results[0].id);
         }}
       />
       {focus && results.length > 0 && (
@@ -50,10 +61,10 @@ export default function Search({ index, onPick }: { index: Map<string, GeoJSON.F
           {results.map((p) => (
             <li
               key={p.id}
-              onMouseDown={() => {
-                onPick(p.id);
-                setQ('');
-              }}
+              // keep the input focused on desktop until the click lands; pick on click so a
+              // scroll gesture over the list on a phone does not select anything
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(p.id)}
             >
               <span>{p.name}</span>
               <span className="muted small">{LABEL[p.kind]}</span>

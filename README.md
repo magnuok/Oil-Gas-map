@@ -32,7 +32,12 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   and pipelines only appear once they existed. Per-year world totals and largest producers.
 * Region overview: production, oil/gas split, history, largest fields.
 * Search, shareable URLs (`?region=uk,eu&id=uk-field-buzzard`, `?company=aker-bp-asa`,
-  `?country=RUS`, `?year=1973`, `#map=zoom/lat/lng`), mobile bottom-sheet layout.
+  `?country=RUS`, `?year=1973`, `#map=zoom/lat/lng`).
+* **Phone layout (iPhone first)**: a draggable bottom sheet with three snap points (search bar only,
+  half, full – drag the handle, tap it to cycle, or pull the list down from the top), safe-area
+  aware for the notch and home indicator, 16px inputs so iOS does not zoom, larger touch targets,
+  pinch-zoom without accidental rotation/tilt, a full-width Layers panel, a one-row History
+  timeline above the sheet, and *Add to Home Screen* support (manifest + icons, standalone mode).
 
 ## Regions
 | Region | Source | Production | Infrastructure |
