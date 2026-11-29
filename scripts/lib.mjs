@@ -4,8 +4,27 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const makeLog = (tag) => (...a) => console.log(`[${tag}]`, ...a);
+
+/**
+ * Where snapshots are written. Defaults to public/data; scripts/build.mjs points it at a staging
+ * directory (DATA_OUT) and swaps the finished snapshot into place atomically.
+ */
+export const dataDir = (...segments) => path.resolve(process.env.DATA_OUT ?? 'public/data', ...segments);
+
+/** True when the module at `metaUrl` is the script being executed (not imported by build.mjs). */
+export const isMain = (metaUrl) => !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(metaUrl);
+
+/** Run a script's main() when executed directly; exit non-zero on failure. */
+export function runIfMain(metaUrl, main) {
+  if (!isMain(metaUrl)) return;
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
 
 export async function getJson(url, tries = 4) {
   for (let i = 1; ; i++) {

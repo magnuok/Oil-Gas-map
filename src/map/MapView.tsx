@@ -38,6 +38,8 @@ interface Props {
   history: MapHistory | null;
   /** a storyline marker was clicked */
   onPickEvent: (id: string) => void;
+  /** incremented when a snapshot was rebuilt – all loaded sources are fetched again */
+  dataVersion: number;
 }
 
 const PICK_ORDER = [HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
@@ -53,7 +55,7 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const regionIdsRef = useRef(regions);
@@ -177,7 +179,6 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
   function syncLayers(map: MLMap) {
     if (!styleReady.current) return;
     const state = layersRef.current;
-    const regionIds = regionIdsRef.current;
     const history = historyRef.current;
     const specs = buildLayers(state, !!sharesRef.current, history ? { year: history.year, present: history.data.to } : undefined);
     const showRegions = state.mode !== 'world';
@@ -199,21 +200,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
           promoteId: 'id',
           ...(s === 'wellbores' ? { buffer: 32 } : {}),
         });
-        if (!loaded.current.has(s)) {
-          Promise.all(regionIds.map((id) => loadGeojson(id, SOURCES[s]))).then((collections) => {
-            // the region (and thus the map) may have changed while this request was in flight
-            if (mapRef.current !== map) return;
-            const fc: GeoJSON.FeatureCollection = {
-              type: 'FeatureCollection',
-              features: collections.flatMap((collection) => collection.features),
-            };
-            loaded.current.set(s, fc);
-            (map.getSource(s) as GeoJSONSource | undefined)?.setData(fc);
-            cb.current.onData(s, fc);
-            applySelected(map);
-            applyShares(map);
-          }).catch((error) => console.error(`Unable to load ${s} for ${regionIds.join(', ')}`, error));
-        }
+        if (!loaded.current.has(s)) loadSource(map, s);
       }
     }
 
@@ -243,6 +230,24 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     else stopDashAnimation();
     applySelected(map);
     applyShares(map);
+  }
+
+  /** Fetches one source for the selected regions and pushes it into the map. */
+  function loadSource(map: MLMap, s: SourceId) {
+    const regionIds = regionIdsRef.current;
+    Promise.all(regionIds.map((id) => loadGeojson(id, SOURCES[s]))).then((collections) => {
+      // the region (and thus the map) may have changed while this request was in flight
+      if (mapRef.current !== map) return;
+      const fc: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: collections.flatMap((collection) => collection.features),
+      };
+      loaded.current.set(s, fc);
+      (map.getSource(s) as GeoJSONSource | undefined)?.setData(fc);
+      cb.current.onData(s, fc);
+      applySelected(map);
+      applyShares(map);
+    }).catch((error) => console.error(`Unable to load ${s} for ${regionIds.join(', ')}`, error));
   }
 
   /** History sources: one bubble per country for the selected year and the storyline markers up to it. */
@@ -393,6 +398,18 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (map && styleReady.current) applySelected(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedCountry]);
+
+  // a snapshot was rebuilt: re-fetch every source already on the map, and let the world/trade layers reload lazily
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || dataVersion === 0) return;
+    loaded.current.clear();
+    worldCountries.current = null;
+    worldFlowsFuel.current = null;
+    for (const s of Object.keys(SOURCES) as SourceId[]) if (map.getSource(s)) loadSource(map, s);
+    if (styleReady.current) syncLayers(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataVersion]);
 
   useEffect(() => {
     const map = mapRef.current;

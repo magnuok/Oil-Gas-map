@@ -5,9 +5,9 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { makeLog, parseCsv, round } from './lib.mjs';
+import { dataDir, makeLog, parseCsv, round, runIfMain } from './lib.mjs';
 
-const OUT = path.resolve('public/data/countries.json');
+const OUT = dataDir('countries.json');
 const log = makeLog('countries');
 const SERIES = [
   ['oil', 'production', 'oilProductionTwh', 'oilProductionYear'],
@@ -43,7 +43,7 @@ async function fetchSeries(fuel, metric, valueKey, yearKey) {
   return { valueKey, yearKey, latest };
 }
 
-async function main() {
+export async function build() {
   const series = await Promise.all(SERIES.map(([fuel, metric, valueKey, yearKey]) => fetchSeries(fuel, metric, valueKey, yearKey)));
   const countries = new Map();
   for (const { valueKey, yearKey, latest } of series) {
@@ -70,7 +70,4 @@ async function main() {
   log(`wrote ${snapshot.countries.length} countries → ${OUT}`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runIfMain(import.meta.url, build);

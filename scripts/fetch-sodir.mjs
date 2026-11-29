@@ -11,17 +11,16 @@
  * Usage: npm run fetch:no
  */
 import { mkdir, rm } from 'node:fs/promises';
-import path from 'node:path';
 import {
-  arcgisQuery, areaKm2, buildCompanies, compactProduction, facilityCategory, fc, feature, fieldPoints, group, iso, last12Of,
-  makeLog, monthIndex, num, parseCsv, round, titleCase, writer, yearlyTotals,
+  arcgisQuery, areaKm2, buildCompanies, compactProduction, dataDir, facilityCategory, fc, feature, fieldPoints, group, iso, last12Of,
+  makeLog, monthIndex, num, parseCsv, round, runIfMain, titleCase, writer, yearlyTotals,
 } from './lib.mjs';
 
 const FS = 'https://factmaps.sodir.no/api/rest/services/DataService/Data/FeatureServer';
 const FACTPAGES_CSV = (table) =>
   `https://factpages.sodir.no/public?/Factpages/external/tableview/${table}&rs:Command=Render&rc:Toolbar=false&rc:Parameters=f&rs:Format=CSV&Top100=false&IpAddress=not_used&CultureCode=en`;
 
-const OUT = path.resolve('public/data/no');
+const OUT = dataDir('no');
 const log = makeLog('sodir');
 const write = writer(OUT);
 
@@ -43,7 +42,7 @@ const SIMPLIFY = { maxAllowableOffset: '0.0003', geometryPrecision: '5' };
 
 // ---------------------------------------------------------------------------
 
-async function main() {
+export async function build() {
   await rm(OUT, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });
 
@@ -377,7 +376,4 @@ async function main() {
   log('done →', OUT);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+runIfMain(import.meta.url, build);

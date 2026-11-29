@@ -250,3 +250,36 @@ export interface HistoryState {
   /** fly to each event while playing */
   follow: boolean;
 }
+
+// --- Data snapshots (public/data/manifest.json, written by scripts/build.mjs) -------------
+
+export type SourceGroup = 'national' | 'gem' | 'world';
+
+/** A refreshable snapshot: a region directory or a set of global files (see scripts/sources.mjs). */
+export interface DataSource {
+  id: string;
+  label: string;
+  kind: 'region' | 'global';
+  group: SourceGroup;
+  outputs: string[];
+  /** the UI hints that the snapshot is probably outdated after this many days */
+  staleAfterDays: number;
+  note?: string;
+}
+
+export interface ManifestEntry extends Omit<DataSource, 'outputs'> {
+  fetchedAt?: string;
+  productionCutoff?: string | null;
+  counts?: Record<string, number>;
+  bytes?: number;
+  files?: number;
+  builtAt?: string;
+  durationS?: number | null;
+  lastError?: { at: string; message: string };
+}
+
+export interface DataManifest {
+  schemaVersion: number;
+  generatedAt: string | null;
+  sources: Record<string, ManifestEntry>;
+}

@@ -1,0 +1,323 @@
+{
+ "schemaVersion": 1,
+ "generatedAt": "2026-11-29T10:16:14.737Z",
+ "sources": {
+  "no": {
+   "id": "no",
+   "label": "Norway – Sodir FactPages/FactMaps",
+   "kind": "region",
+   "group": "national",
+   "staleAfterDays": 45,
+   "note": "Monthly production is published around the 20th of the following month.",
+   "fetchedAt": "2026-11-29T10:15:41.849Z",
+   "productionCutoff": "2026-09",
+   "counts": {
+    "fields": 142,
+    "producingFields": 102,
+    "discoveries": 598,
+    "facilities": 915,
+    "pipelines": 77,
+    "wellbores": 9894
+   },
+   "bytes": 10593608,
+   "files": 152,
+   "builtAt": "2026-11-29T10:15:42.117Z",
+   "durationS": 12
+  },
+  "uk": {
+   "id": "uk",
+   "label": "United Kingdom – NSTA Open Data + PPRS",
+   "kind": "region",
+   "group": "national",
+   "staleAfterDays": 45,
+   "note": "Downloads ~136k PPRS production rows; takes a few minutes.",
+   "fetchedAt": "2026-11-28T18:42:13.963Z",
+   "productionCutoff": "2026-07",
+   "counts": {
+    "fields": 471,
+    "producingFields": 207,
+    "discoveries": 0,
+    "facilities": 1534,
+    "pipelines": 3603,
+    "wellbores": 13395
+   },
+   "bytes": 14834117,
+   "files": 481,
+   "builtAt": "2026-11-28T18:42:13.963Z",
+   "durationS": null
+  },
+  "me": {
+   "id": "me",
+   "label": "Middle East – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:18:45.363Z",
+   "productionCutoff": "2026",
+   "counts": {
+    "fields": 447,
+    "producingFields": 244,
+    "discoveries": 0,
+    "facilities": 1428,
+    "pipelines": 476,
+    "wellbores": 0
+   },
+   "bytes": 2880292,
+   "files": 457,
+   "builtAt": "2026-11-28T20:18:45.363Z",
+   "durationS": null
+  },
+  "eu": {
+   "id": "eu",
+   "label": "Europe (excl. Norway & UK) – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:18:47.940Z",
+   "productionCutoff": "2025",
+   "counts": {
+    "fields": 1038,
+    "producingFields": 562,
+    "discoveries": 0,
+    "facilities": 151,
+    "pipelines": 824,
+    "wellbores": 0
+   },
+   "bytes": 3967264,
+   "files": 1048,
+   "builtAt": "2026-11-28T20:18:47.940Z",
+   "durationS": null
+  },
+  "cis": {
+   "id": "cis",
+   "label": "Russia & Caspian – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:18:50.214Z",
+   "productionCutoff": "2025",
+   "counts": {
+    "fields": 540,
+    "producingFields": 238,
+    "discoveries": 0,
+    "facilities": 794,
+    "pipelines": 579,
+    "wellbores": 0
+   },
+   "bytes": 3634710,
+   "files": 550,
+   "builtAt": "2026-11-28T20:18:50.214Z",
+   "durationS": null
+  },
+  "af": {
+   "id": "af",
+   "label": "Africa – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:18:52.106Z",
+   "productionCutoff": "2026",
+   "counts": {
+    "fields": 736,
+    "producingFields": 380,
+    "discoveries": 0,
+    "facilities": 435,
+    "pipelines": 415,
+    "wellbores": 0
+   },
+   "bytes": 2212598,
+   "files": 746,
+   "builtAt": "2026-11-28T20:18:52.106Z",
+   "durationS": null
+  },
+  "ca": {
+   "id": "ca",
+   "label": "Canada – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:18:56.241Z",
+   "productionCutoff": "2025",
+   "counts": {
+    "fields": 1768,
+    "producingFields": 1315,
+    "discoveries": 0,
+    "facilities": 0,
+    "pipelines": 131,
+    "wellbores": 0
+   },
+   "bytes": 4200021,
+   "files": 1778,
+   "builtAt": "2026-11-28T20:18:56.241Z",
+   "durationS": null
+  },
+  "us": {
+   "id": "us",
+   "label": "United States – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:19:01.353Z",
+   "productionCutoff": "2025",
+   "counts": {
+    "fields": 2186,
+    "producingFields": 2124,
+    "discoveries": 0,
+    "facilities": 1398,
+    "pipelines": 723,
+    "wellbores": 0
+   },
+   "bytes": 11555722,
+   "files": 2193,
+   "builtAt": "2026-11-28T20:19:01.353Z",
+   "durationS": null
+  },
+  "mx": {
+   "id": "mx",
+   "label": "Mexico – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:19:02.582Z",
+   "productionCutoff": "2024",
+   "counts": {
+    "fields": 545,
+    "producingFields": 392,
+    "discoveries": 0,
+    "facilities": 195,
+    "pipelines": 77,
+    "wellbores": 0
+   },
+   "bytes": 1446646,
+   "files": 555,
+   "builtAt": "2026-11-28T20:19:02.582Z",
+   "durationS": null
+  },
+  "sa": {
+   "id": "sa",
+   "label": "South & Central America – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:19:06.575Z",
+   "productionCutoff": "2026",
+   "counts": {
+    "fields": 1420,
+    "producingFields": 1088,
+    "discoveries": 0,
+    "facilities": 0,
+    "pipelines": 373,
+    "wellbores": 0
+   },
+   "bytes": 5718445,
+   "files": 1430,
+   "builtAt": "2026-11-28T20:19:06.575Z",
+   "durationS": null
+  },
+  "asia": {
+   "id": "asia",
+   "label": "Asia – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:19:08.265Z",
+   "productionCutoff": "2026",
+   "counts": {
+    "fields": 772,
+    "producingFields": 412,
+    "discoveries": 0,
+    "facilities": 634,
+    "pipelines": 1668,
+    "wellbores": 0
+   },
+   "bytes": 3387607,
+   "files": 782,
+   "builtAt": "2026-11-28T20:19:08.265Z",
+   "durationS": null
+  },
+  "au": {
+   "id": "au",
+   "label": "Australia & Oceania – Global Energy Monitor",
+   "kind": "region",
+   "group": "gem",
+   "staleAfterDays": 180,
+   "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
+   "fetchedAt": "2026-11-28T20:19:09.448Z",
+   "productionCutoff": "2026",
+   "counts": {
+    "fields": 512,
+    "producingFields": 269,
+    "discoveries": 0,
+    "facilities": 0,
+    "pipelines": 168,
+    "wellbores": 0
+   },
+   "bytes": 1294418,
+   "files": 522,
+   "builtAt": "2026-11-28T20:19:09.448Z",
+   "durationS": null
+  },
+  "countries": {
+   "id": "countries",
+   "label": "Country production & consumption – OWID / Energy Institute",
+   "kind": "global",
+   "group": "world",
+   "staleAfterDays": 180,
+   "fetchedAt": "2026-11-29T10:16:14.668Z",
+   "productionCutoff": null,
+   "counts": {
+    "countries": 219
+   },
+   "bytes": 51820,
+   "files": 1,
+   "builtAt": "2026-11-29T10:16:14.736Z",
+   "durationS": 1
+  },
+  "trade": {
+   "id": "trade",
+   "label": "Trade flows & country outlines – Energy Institute / Natural Earth",
+   "kind": "global",
+   "group": "world",
+   "staleAfterDays": 365,
+   "note": "The Energy Institute workbook is cached in .cache/ei; delete it to pick up a new edition.",
+   "fetchedAt": "2026-11-28T20:22:25.479Z",
+   "productionCutoff": null,
+   "counts": {
+    "outlines": 173,
+    "nodes": 69,
+    "flows": 607
+   },
+   "bytes": 227555,
+   "files": 2,
+   "builtAt": "2026-11-28T20:22:25.479Z",
+   "durationS": null
+  },
+  "history": {
+   "id": "history",
+   "label": "Historical production 1859–today – OWID / EIA",
+   "kind": "global",
+   "group": "world",
+   "staleAfterDays": 180,
+   "note": "Uses the country outlines from the trade snapshot for label points – build trade first.",
+   "fetchedAt": "2026-11-28T21:08:11.077Z",
+   "productionCutoff": null,
+   "counts": {
+    "series": 117,
+    "years": 167
+   },
+   "bytes": 83606,
+   "files": 1,
+   "builtAt": "2026-11-28T21:08:11.077Z",
+   "durationS": null
+  }
+ }
+}

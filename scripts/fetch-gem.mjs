@@ -19,103 +19,25 @@
  *     12 months so the app's charts and "last 12 months" figures work; it is not a time series
  *   - no wellbores, licences or reserves
  *
- * Usage: node scripts/fetch-gem.mjs <region> | all   (regions: see GEM_REGIONS below; `npm run fetch:gem` builds all)
+ * Usage: node scripts/fetch-gem.mjs <region> | all   (regions: see scripts/gem-regions.mjs; `npm run fetch:gem` builds all)
  *
  * The world outside Norway and the UK is split into GEM-backed regions by country so that each
  * snapshot stays small enough to load as plain GeoJSON. Every GEM country must belong to exactly
  * one region; the script warns about countries that are not assigned (new in the GEM feed).
+ * Importable: scripts/build.mjs calls build([regionId]) with DATA_OUT pointing at its staging dir.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  areaKm2, buildCompanies, compactProduction, distKm, fc, feature, fieldPoints, labelPoint, makeLog, pointInGeometry, round, slug, writer,
+  areaKm2, buildCompanies, compactProduction, dataDir, distKm, fc, feature, fieldPoints, isMain, labelPoint, makeLog, pointInGeometry, round, slug, writer,
 } from './lib.mjs';
 import { zipEntries } from './xlsx.mjs';
+import { GEM_REGIONS } from './gem-regions.mjs';
 
-/** GEM country name → ISO 3166-1 alpha-2, grouped into the app's regions (ids match src/config/regions.ts). */
-export const GEM_REGIONS = {
-  me: {
-    name: 'Middle East',
-    countries: {
-      'Saudi Arabia': 'SA', 'United Arab Emirates': 'AE', Qatar: 'QA', Kuwait: 'KW', Iraq: 'IQ', Iran: 'IR', Oman: 'OM', Bahrain: 'BH',
-      Yemen: 'YE', Syria: 'SY', Israel: 'IL', Jordan: 'JO', Lebanon: 'LB', Palestine: 'PS',
-    },
-  },
-  eu: {
-    name: 'Europe (excl. Norway & UK)',
-    simplify: true,
-    countries: {
-      Netherlands: 'NL', Denmark: 'DK', Germany: 'DE', Poland: 'PL', Italy: 'IT', Romania: 'RO', Ireland: 'IE', France: 'FR', Spain: 'ES',
-      Portugal: 'PT', Belgium: 'BE', Austria: 'AT', Hungary: 'HU', Croatia: 'HR', Bulgaria: 'BG', Greece: 'GR', Albania: 'AL', Serbia: 'RS',
-      'Bosnia and Herzegovina': 'BA', 'North Macedonia': 'MK', Montenegro: 'ME', Kosovo: 'XK', Slovenia: 'SI', Slovakia: 'SK', Czechia: 'CZ',
-      'Czech Republic': 'CZ', Lithuania: 'LT', Latvia: 'LV', Estonia: 'EE', Finland: 'FI', Sweden: 'SE', Switzerland: 'CH', Iceland: 'IS',
-      'Faroe Islands': 'FO', Ukraine: 'UA', Moldova: 'MD', Belarus: 'BY', Türkiye: 'TR', Turkey: 'TR', Cyprus: 'CY', Malta: 'MT', Luxembourg: 'LU',
-    },
-  },
-  cis: {
-    name: 'Russia & Caspian',
-    simplify: true,
-    countries: {
-      Russia: 'RU', Kazakhstan: 'KZ', Azerbaijan: 'AZ', Turkmenistan: 'TM', Uzbekistan: 'UZ', Georgia: 'GE', Armenia: 'AM', Kyrgyzstan: 'KG',
-      Tajikistan: 'TJ', Mongolia: 'MN',
-    },
-  },
-  af: {
-    name: 'Africa',
-    simplify: true,
-    countries: {
-      Nigeria: 'NG', Egypt: 'EG', Algeria: 'DZ', Angola: 'AO', Libya: 'LY', Tanzania: 'TZ', 'Republic of the Congo': 'CG',
-      'Democratic Republic of the Congo': 'CD', Mozambique: 'MZ', "Côte d'Ivoire": 'CI', 'South Sudan': 'SS', Sudan: 'SD', Chad: 'TD',
-      Namibia: 'NA', 'South Africa': 'ZA', Mauritania: 'MR', Ethiopia: 'ET', Uganda: 'UG', Senegal: 'SN', Tunisia: 'TN', Cameroon: 'CM',
-      Ghana: 'GH', Kenya: 'KE', Gabon: 'GA', 'Equatorial Guinea': 'GQ', Zimbabwe: 'ZW', Morocco: 'MA', Madagascar: 'MG', Niger: 'NE',
-      Benin: 'BJ', Togo: 'TG', Liberia: 'LR', 'Sierra Leone': 'SL', Guinea: 'GN', 'Guinea-Bissau': 'GW', 'The Gambia': 'GM', Gambia: 'GM',
-      Mali: 'ML', 'Burkina Faso': 'BF', Eritrea: 'ER', Djibouti: 'DJ', Somalia: 'SO', Rwanda: 'RW', Burundi: 'BI', Zambia: 'ZM', Malawi: 'MW',
-      Botswana: 'BW', Eswatini: 'SZ', Lesotho: 'LS', 'Western Sahara': 'EH', 'Central African Republic': 'CF', 'São Tomé and Príncipe': 'ST',
-      'Sao Tome and Principe': 'ST', Seychelles: 'SC', Mauritius: 'MU', Comoros: 'KM', 'Cape Verde': 'CV', 'Cabo Verde': 'CV',
-    },
-  },
-  ca: { name: 'Canada', simplify: true, countries: { Canada: 'CA' } },
-  us: { name: 'United States', simplify: true, countries: { 'United States': 'US', 'United States of America': 'US' } },
-  mx: { name: 'Mexico', simplify: true, countries: { Mexico: 'MX' } },
-  sa: {
-    name: 'South & Central America',
-    simplify: true,
-    countries: {
-      Argentina: 'AR', Brazil: 'BR', Colombia: 'CO', Peru: 'PE', Venezuela: 'VE', Guyana: 'GY', Ecuador: 'EC', 'Trinidad and Tobago': 'TT',
-      Bolivia: 'BO', Suriname: 'SR', Cuba: 'CU', Chile: 'CL', Barbados: 'BB', Jamaica: 'JM', Guatemala: 'GT', 'Falkland Islands': 'FK',
-      Uruguay: 'UY', Paraguay: 'PY', Belize: 'BZ', Honduras: 'HN', 'El Salvador': 'SV', Nicaragua: 'NI', 'Costa Rica': 'CR', Panama: 'PA',
-      'Dominican Republic': 'DO', Haiti: 'HT', Bahamas: 'BS', 'Puerto Rico': 'PR', Aruba: 'AW', Curaçao: 'CW', Grenada: 'GD',
-      'French Guiana': 'GF', 'Saint Lucia': 'LC', 'Saint Vincent and the Grenadines': 'VC', 'Antigua and Barbuda': 'AG', Dominica: 'DM',
-      'Saint Kitts and Nevis': 'KN', Bermuda: 'BM', 'Cayman Islands': 'KY', Martinique: 'MQ', Guadeloupe: 'GP', Greenland: 'GL',
-    },
-  },
-  asia: {
-    name: 'Asia',
-    simplify: true,
-    countries: {
-      China: 'CN', Indonesia: 'ID', Malaysia: 'MY', India: 'IN', Thailand: 'TH', Pakistan: 'PK', Vietnam: 'VN', Brunei: 'BN', Bangladesh: 'BD',
-      Myanmar: 'MM', 'Timor-Leste': 'TL', Philippines: 'PH', Japan: 'JP', 'South Korea': 'KR', 'North Korea': 'KP', Taiwan: 'TW',
-      Afghanistan: 'AF', 'Sri Lanka': 'LK', Nepal: 'NP', Cambodia: 'KH', Laos: 'LA', Singapore: 'SG', 'Hong Kong': 'HK', Bhutan: 'BT',
-      Maldives: 'MV',
-    },
-  },
-  au: {
-    name: 'Australia & Oceania',
-    simplify: true,
-    countries: {
-      Australia: 'AU', 'New Zealand': 'NZ', 'Papua New Guinea': 'PG', Fiji: 'FJ', 'Solomon Islands': 'SB', Vanuatu: 'VU', 'New Caledonia': 'NC',
-      'French Southern Territories': 'TF', Tonga: 'TO', Samoa: 'WS', Palau: 'PW', Micronesia: 'FM', 'Marshall Islands': 'MH', Kiribati: 'KI',
-      Nauru: 'NR', Tuvalu: 'TV', Guam: 'GU',
-    },
-  },
-};
+export { GEM_REGIONS };
 /** Countries covered by a national regulator snapshot instead of GEM. */
 const NATIONAL_SOURCE_COUNTRIES = new Set(['Norway', 'United Kingdom']);
-
-const arg = process.argv[2] ?? 'me';
-const REGION_IDS = arg === 'all' ? Object.keys(GEM_REGIONS) : [arg];
-for (const id of REGION_IDS) if (!GEM_REGIONS[id]) throw new Error(`unknown region ${id} – one of ${Object.keys(GEM_REGIONS)}, all`);
 
 const URLS = {
   gogetAreas: 'https://raw.githubusercontent.com/GlobalEnergyMonitor/goit-ggit-interim-maps/main/trackers/ggit-goget/goget_areas_latest.geojson',
@@ -263,7 +185,7 @@ const PIPE_PHASE = (s = '') => {
 
 async function buildRegion(regionId) {
   const REGION = { id: regionId, ...GEM_REGIONS[regionId] };
-  const OUT = path.resolve(`public/data/${REGION.id}`);
+  const OUT = dataDir(REGION.id);
   const write = writer(OUT);
   const countryNames = Object.keys(REGION.countries);
   const inRegion = (...vals) => vals.some((v) => splitCountries(v).some((c) => countryNames.includes(c)));
@@ -520,19 +442,27 @@ async function buildRegion(regionId) {
 }
 
 /** Warn about GEM countries that no region claims – they would silently be missing from the map. */
+let coverageChecked = false;
 async function checkCoverage() {
+  if (coverageChecked) return;
+  coverageChecked = true;
   const [areas, points] = await Promise.all([loadJson('goget_areas_latest.geojson', URLS.gogetAreas), loadJson('goget_map_latest.geojson', URLS.gogetPoints)]);
   const names = new Set([...areas.features, ...points.features].flatMap((f) => splitCountries(f.properties.CountriesOrAreas)));
   const unassigned = [...names].filter((c) => !ALL_GEM_COUNTRIES.has(c) && !NATIONAL_SOURCE_COUNTRIES.has(c)).sort();
   if (unassigned.length) log(`WARNING – GEM countries not assigned to any region: ${unassigned.join(', ')}`);
 }
 
-async function main() {
+/** Build one or more GEM regions (ids from GEM_REGIONS). */
+export async function build(regionIds) {
+  for (const id of regionIds) if (!GEM_REGIONS[id]) throw new Error(`unknown region ${id} – one of ${Object.keys(GEM_REGIONS)}, all`);
   await checkCoverage();
-  for (const id of REGION_IDS) await buildRegion(id);
+  for (const id of regionIds) await buildRegion(id);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (isMain(import.meta.url)) {
+  const arg = process.argv[2] ?? 'me';
+  build(arg === 'all' ? Object.keys(GEM_REGIONS) : [arg]).catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

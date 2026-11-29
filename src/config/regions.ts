@@ -5,7 +5,7 @@
  * matter of writing a new fetch script that outputs the same files.
  *
  * Regions are grouped by continent in the picker; several regions can be shown
- * together. The GEM-backed regions are defined by country lists in scripts/fetch-gem.mjs.
+ * together. The GEM-backed regions are defined by country lists in scripts/gem-regions.mjs.
  */
 export type RegionGroup = 'Europe' | 'Middle East' | 'Russia & Caspian' | 'Africa' | 'Americas' | 'Asia-Pacific';
 

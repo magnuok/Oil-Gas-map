@@ -39,7 +39,7 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 |---|---|---|---|
 | Norway (`no`) | Sodir FactPages/FactMaps, NLOD 2.0 | monthly per field since 1971, reserves | fields, discoveries, facilities, pipelines, wellbores, licences |
 | United Kingdom (`uk`) | NSTA Open Data + PPRS, OGL v3 | monthly per field since 1975 | fields (with equity), platforms/FPSOs/terminals, subsea, pipelines, wellbores, licences |
-| GEM regions: Rest of Europe (`eu`), Middle East (`me`), Russia & Caspian (`cis`), Africa (`af`), Canada (`ca`), United States (`us`), Mexico (`mx`), South & Central America (`sa`), Asia (`asia`), Australia & Oceania (`au`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs platforms, CC BY 4.0 | one annual estimate per field (GEM) | field outlines, oil & gas pipelines, satellite-detected platforms. Country lists live in `scripts/fetch-gem.mjs` |
+| GEM regions: Rest of Europe (`eu`), Middle East (`me`), Russia & Caspian (`cis`), Africa (`af`), Canada (`ca`), United States (`us`), Mexico (`mx`), South & Central America (`sa`), Asia (`asia`), Australia & Oceania (`au`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs platforms, CC BY 4.0 | one annual estimate per field (GEM) | field outlines, oil & gas pipelines, satellite-detected platforms. Country lists live in `scripts/gem-regions.mjs` |
 | Country comparison / choropleth | Energy Institute / U.S. EIA via Our World in Data, CC BY 4.0 | annual oil & gas production and consumption, TWh | Natural Earth 1:110m outlines (public domain) |
 | Trade flows | Energy Institute Statistical Review of World Energy (reproduced with attribution) | oil inter-area movements (crude, products; Mt/yr), gas trade by pipeline and LNG (bcm/yr) | – |
 | History timeline | Our World in Data (Etemad & Luciani 1900–1979 via The Shift Project, Energy Institute, U.S. EIA), CC BY 4.0; U.S. EIA 1859–1899 (public domain) | annual oil & gas production per country 1859–today incl. USSR/Czechoslovakia/Yugoslavia, TWh | storyline events curated in `src/config/historyEvents.ts` |
@@ -47,41 +47,65 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 ## Run
 ```bash
 npm install
+npm run data:build all   # first time only: builds every snapshot into public/data/ (~10 min, needs internet)
 npm run dev
 ```
+The snapshots in `public/data/` are **not** committed – they are generated locally and refreshed when you
+decide to, so the repository stays small and the data is never older than you want it to be.
 
-## Refresh the data snapshots
+## Refresh the data
+Open the **Data** tab in the running app (`npm run dev` or `npm run preview`). It lists every source with
+the date it was fetched, its production cut-off and size, flags sources that are older than their usual
+update interval, and has a **Refresh** button per source, per group and for everything. The build log
+streams into the panel and the map reloads the affected layers when a snapshot is done – no restart needed.
+
+Under the hood the tab calls `scripts/build.mjs` through a small Vite plugin (`scripts/data-admin-plugin.mjs`,
+dev/preview servers only – a static build has no such endpoint and the tab then only shows the status).
+The same thing from the command line:
 ```bash
-npm run fetch:no        # Norway  – scripts/fetch-sodir.mjs  (~2 min)
-npm run fetch:uk        # UK      – scripts/fetch-nsta.mjs   (~3 min, 136k PPRS rows)
-npm run fetch:gem       # all GEM regions – scripts/fetch-gem.mjs all (downloads ~170 MB once into .cache/)
-node scripts/fetch-gem.mjs me   # …or a single GEM region (me, eu, cis, af, ca, us, mx, sa, asia, au)
-npm run fetch:countries # country production/consumption (OWID)
-npm run fetch:trade     # country outlines + oil/gas trade flows (Natural Earth, Energy Institute workbook)
-npm run fetch:history   # annual country production 1859–today for the History timeline (OWID, EIA)
-npm run fetch:world     # = fetch:countries + fetch:trade + fetch:history
-npm run fetch:all
+npm run data:build no            # one source: no uk me eu cis af ca us mx sa asia au countries trade history
+npm run data:build national      # groups: national (no uk), gem (all GEM regions), world (countries trade history), all
+npm run data:build uk -- --force # accept a snapshot that fails the sanity checks (see below)
+npm run data:index               # rebuild public/data/manifest.json from the snapshots on disk
+npm run fetch:no                 # the old fetch:* names still work and route through build.mjs
 ```
-(Behind an HTTPS proxy, Node ≥ 22.21 needs `NODE_USE_ENV_PROXY=1`. `fetch:gem` needs Node ≥ 22.13 for
-the built-in `node:sqlite`.)
-Snapshots are written to `public/data/<region>/` and committed, so the app is fully static and can be
-hosted anywhere (e.g. GitHub Pages: `BASE=/oil-gas-map/ npm run build`).
+How a refresh works (`scripts/build.mjs`):
+1. the source's fetch script runs in-process and writes into the staging directory `.build/` (`DATA_OUT`);
+2. the result is compared with the published snapshot – a build whose counts fell by more than 30 % or whose
+   production cut-off went backwards is rejected (upstream schema change or truncated download);
+3. the finished snapshot is moved into `public/data/` with a few renames, so the app never sees a half-written
+   snapshot and a failed or cancelled build changes nothing;
+4. `public/data/manifest.json` records what was fetched when, counts, size and the last error per source.
+
+Sodir and NSTA publish monthly production about three weeks after month end, so refreshing them monthly is
+plenty; the GEM feeds and the OWID / Energy Institute series change a few times a year.
+(Behind an HTTPS proxy, Node ≥ 22.21 needs `NODE_USE_ENV_PROXY=1`. GEM needs Node ≥ 22.13 for the built-in
+`node:sqlite`. GEM feeds (~170 MB) and the Energy Institute workbook are cached in `.cache/`.)
+
+The built app is fully static and can be hosted anywhere (e.g. GitHub Pages: `BASE=/oil-gas-map/ npm run build`);
+deploy `dist/` together with the generated `public/data/`.
 
 ## Structure
 ```
-scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation
+scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Data tab)
+scripts/sources.mjs       registry of refreshable sources (ids, groups, outputs, expected update interval)
+scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for the Data tab
+scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation, DATA_OUT
 scripts/xlsx.mjs          dependency-free .xlsx reader (zip + sheet XML) for the Energy Institute workbook
 scripts/fetch-sodir.mjs   Sodir (NO) → normalised GeoJSON/JSON (fields, facilities, pipelines, companies …)
 scripts/fetch-nsta.mjs    NSTA (UK) → same files
-scripts/fetch-gem.mjs     Global Energy Monitor + OOGPs → one snapshot per GEM region (country lists inside)
+scripts/fetch-gem.mjs     Global Energy Monitor + OOGPs → one snapshot per GEM region
+scripts/gem-regions.mjs   country lists of the GEM regions (ids match src/config/regions.ts)
 scripts/fetch-countries.mjs OWID/Energy Institute/EIA → annual country production & consumption
 scripts/fetch-trade.mjs   Natural Earth outlines + Energy Institute trade matrices → countries.geojson, trade.json
 scripts/fetch-history.mjs OWID (Etemad & Luciani, EI, EIA) + EIA 1859–1899 → history.json (annual production per country)
-public/data/<region>/     static data snapshot per region; public/data/{countries.json,countries.geojson,trade.json,history.json} are global
+public/data/<region>/     generated data snapshot per region (git-ignored); countries.json, countries.geojson,
+                          trade.json, history.json are global; manifest.json describes all of them
 src/config/regions.ts     region registry with continent groups (add DK, NL, US-GoM … here)
 src/config/historyEvents.ts  curated storyline for the History timeline (year, place, text, Wikipedia link, field id)
 src/map/                  MapLibre view, layer styles, facility icons, world layers (choropleth + animated flows), history bubbles/markers
-src/components/           sidebar panels, charts, companies, countries, history + timeline bar, gallery, layer control
+src/components/           sidebar panels, charts, companies, countries, history + timeline bar, data tab, gallery, layer control
+src/lib/dataAdmin.ts      client for the local refresh API (falls back to manifest.json when served statically)
 docs/DATA_SOURCES.md      open data providers (national regulators, OGIM, GEM …) and roadmap
 ```
 

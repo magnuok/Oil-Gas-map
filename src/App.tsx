@@ -8,11 +8,12 @@ import Countries from './components/Countries';
 import History from './components/History';
 import TimelineBar from './components/TimelineBar';
 import Search from './components/Search';
+import DataAdmin from './components/DataAdmin';
 import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
 import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
 import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
-import { loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
+import { invalidateData, loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
 import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
 
 const DEFAULT_LAYERS: LayerState = {
@@ -38,7 +39,7 @@ const DEFAULT_LAYERS: LayerState = {
 
 const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
 const ALL_REGION_IDS = REGIONS.filter((r) => r.available).map((r) => r.id);
-type Tab = 'overview' | 'companies' | 'countries' | 'history';
+type Tab = 'overview' | 'companies' | 'countries' | 'history' | 'data';
 /** How long playback lingers on a year that has a storyline event (ms) */
 const EVENT_HOLD_MS = 2500;
 
@@ -66,7 +67,7 @@ export default function App() {
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : 'overview');
+  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'data' ? 'data' : 'overview');
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
@@ -83,6 +84,8 @@ export default function App() {
   }));
   const [hover, setHover] = useState<{ name: string; sub: string; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+  /** Bumped when a data snapshot was rebuilt from the Data tab – everything derived from public/data reloads. */
+  const [dataVersion, setDataVersion] = useState(0);
   const regionPicker = useRef<HTMLDetailsElement>(null);
   const index = useRef(new Map<string, GeoJSON.Feature>());
   const [, setIndexVersion] = useState(0);
@@ -142,7 +145,7 @@ export default function App() {
       .then((files) => { if (active) setCompanies(mergeCompanies(files)); })
       .catch((error) => { console.error('Unable to load regional companies', error); if (active) setCompanies(null); });
     return () => { active = false; };
-  }, [regionKey]);
+  }, [regionKey, dataVersion]);
 
   useEffect(() => {
     loadCountries()
@@ -152,6 +155,12 @@ export default function App() {
         setCountryData(null);
         setCountryDataError('Country energy data could not be loaded. Refresh the data snapshot and try again.');
       });
+  }, [dataVersion]);
+
+  const onDataRefreshed = useCallback((sources: string[]) => {
+    invalidateData();
+    if (sources.includes('history')) setHistoryData(null);
+    setDataVersion((v) => v + 1);
   }, []);
 
   useEffect(() => {
@@ -176,6 +185,8 @@ export default function App() {
     else u.searchParams.delete('country');
     if (tab === 'history') u.searchParams.set('year', String(hist.year));
     else u.searchParams.delete('year');
+    if (tab === 'data') u.searchParams.set('tab', 'data');
+    else u.searchParams.delete('tab');
     history.replaceState(null, '', u);
   }, [regionKey, selectedId, companyId, countryCode, tab, hist.year]);
 
@@ -397,6 +408,7 @@ export default function App() {
         companyShares={companyShares}
         history={historyOn && historyData ? { data: historyData, year: hist.year, fuel: hist.fuel, eventId: activeEvent?.id ?? null } : null}
         onPickEvent={pickEvent}
+        dataVersion={dataVersion}
       />
 
       <aside className={`sidebar ${panelOpen ? 'open' : 'closed'}`}>
@@ -454,6 +466,7 @@ export default function App() {
             <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => openTab('companies')}>Companies</button>
             <button role="tab" className={tab === 'countries' ? 'on' : ''} onClick={() => openTab('countries')}>Countries</button>
             <button role="tab" className={tab === 'history' ? 'on' : ''} onClick={() => openTab('history')}>History</button>
+            <button role="tab" className={tab === 'data' ? 'on' : ''} onClick={() => openTab('data')} title="Data snapshots – when they were fetched, and refresh them">Data</button>
           </div>
         </div>
         <div className="panel-scroll">
@@ -461,6 +474,8 @@ export default function App() {
             <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
           ) : tab === 'history' ? (
             <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={showField} />
+          ) : tab === 'data' ? (
+            <DataAdmin onRefreshed={onDataRefreshed} />
           ) : tab === 'countries' ? (
             <Countries
               data={countryData}

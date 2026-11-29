@@ -13,12 +13,12 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { makeLog, round } from './lib.mjs';
+import { dataDir, makeLog, round, runIfMain } from './lib.mjs';
 import { readXlsx } from './xlsx.mjs';
 
 const log = makeLog('trade');
 const CACHE = path.resolve('.cache/ei');
-const OUT = path.resolve('public/data');
+const OUT = dataDir();
 const EI_XLSX = 'https://www.energyinst.org/__data/assets/excel_doc/0008/1656215/EI-Stats-Review-ALL-data.xlsx';
 const EI_EDITION = 2025;
 const NE_COUNTRIES = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson';
@@ -224,13 +224,10 @@ async function buildTrade(countries) {
   log(`trade.json: ${nodes.size} nodes, ${flows.length} flows (crude ${by('crude').length}, products ${by('products').length}, pipeline ${by('pipeline').length}, LNG ${by('lng').length}); oil ${oil.year}, gas ${pipeline.year}`);
 }
 
-async function main() {
+export async function build() {
   mkdirSync(OUT, { recursive: true });
   const countries = await buildCountries();
   await buildTrade(countries);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runIfMain(import.meta.url, build);

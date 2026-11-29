@@ -18,11 +18,12 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { makeLog, parseCsv, round } from './lib.mjs';
+import { dataDir, makeLog, parseCsv, round, runIfMain } from './lib.mjs';
 
-const OUT = path.resolve('public/data/history.json');
+const OUT = dataDir('history.json');
 const CACHE = path.resolve('.cache/owid');
-const COUNTRIES_GEOJSON = path.resolve('public/data/countries.geojson');
+/** Country label points come from the trade snapshot – the one being built in this run, else the published one. */
+const COUNTRIES_GEOJSON = [dataDir('countries.geojson'), path.resolve('public/data/countries.geojson')].find((p) => existsSync(p)) ?? dataDir('countries.geojson');
 const OWID_URL = (fuel) => `https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=${fuel}&metric=production&per_capita=total`;
 const EIA_URL = 'https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=MCRFPUS1&f=A';
 const log = makeLog('history');
@@ -138,7 +139,7 @@ function interpolate(points, from, to) {
   return out;
 }
 
-async function main() {
+export async function build() {
   const [oil, gas, worldOil, worldGas, eiaUs] = await Promise.all([fetchOwid('oil'), fetchOwid('gas'), fetchOwidWorld('oil'), fetchOwidWorld('gas'), fetchEiaUs()]);
   const points = labelPoints();
 
@@ -217,7 +218,4 @@ async function main() {
   log(`wrote ${countries.length} series ${START_YEAR}–${to} → ${OUT} (${Math.round(JSON.stringify(snapshot).length / 1024)} kB)`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runIfMain(import.meta.url, build);

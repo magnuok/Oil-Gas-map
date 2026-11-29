@@ -19,10 +19,9 @@
  * Usage: npm run fetch:uk
  */
 import { mkdir, rm } from 'node:fs/promises';
-import path from 'node:path';
 import {
-  arcgisQuery, areaKm2, buildCompanies, compactProduction, distKm, fc, feature, fieldPoints, iso, labelPoint,
-  last12Of, makeLog, monthIndex, pointInGeometry, round, slug, titleCase, writer, yearlyTotals,
+  arcgisQuery, areaKm2, buildCompanies, compactProduction, dataDir, distKm, fc, feature, fieldPoints, iso, labelPoint,
+  last12Of, makeLog, monthIndex, pointInGeometry, round, runIfMain, slug, titleCase, writer, yearlyTotals,
 } from './lib.mjs';
 
 const BASE = 'https://services-eu1.arcgis.com/OZMfUznmLTnWccBc/arcgis/rest/services';
@@ -37,7 +36,7 @@ const LAYERS = {
   pprs: ['UKCS_hydrocarbon_field_production_reports_PPRS_polygons_WGS84', 6],
 };
 
-const OUT = path.resolve('public/data/uk');
+const OUT = dataDir('uk');
 const COUNTRY = 'UK';
 const log = makeLog('nsta');
 const write = writer(OUT);
@@ -152,7 +151,7 @@ const yearOf = (s) => (s && /^\d{4}/.test(s) ? Number(s.slice(0, 4)) : null);
 
 // ---------------------------------------------------------------------------
 
-async function main() {
+export async function build() {
   await rm(OUT, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });
 
@@ -505,7 +504,4 @@ async function main() {
   log('done →', OUT);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+runIfMain(import.meta.url, build);
