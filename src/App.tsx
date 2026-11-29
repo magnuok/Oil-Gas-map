@@ -445,8 +445,8 @@ export default function App() {
             <svg viewBox="0 0 32 32" width="26" height="26"><circle cx="16" cy="16" r="15" fill="#f5a524" /><path d="M16 6c-4.5 6.5-6.5 9.5-6.5 12.5a6.5 6.5 0 0 0 13 0C22.5 15.5 20.5 12.5 16 6z" fill="#0f172a" /></svg>
           </div>
           <div>
-            <h1>Oil &amp; Gas Map</h1>
-            <div className="muted small">Fields, infrastructure &amp; production</div>
+            <h1>Crude Atlas</h1>
+            <div className="muted small">The world's oil &amp; gas, on one map</div>
           </div>
           <button className="collapse" onClick={() => setPanelOpen(!panelOpen)} aria-label="Toggle panel">
             {panelOpen ? '‹' : '›'}

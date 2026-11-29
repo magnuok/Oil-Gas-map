@@ -1,7 +1,7 @@
-# Oil & Gas Map
+# Crude Atlas
 
-Interactive map of oil & gas fields, infrastructure, companies and production – inspired by
-[Electricity Maps](https://app.electricitymaps.com). Covers the **Norwegian Continental Shelf**
+**The world's oil & gas, on one map.** Crude Atlas is an interactive atlas of oil & gas fields,
+infrastructure, companies, production and trade. It covers the **Norwegian Continental Shelf**
 (Sodir), the **UK Continental Shelf** (NSTA) and – via Global Energy Monitor – the rest of the world
 split into regions (Rest of Europe, Middle East, Russia & Caspian, Africa, Canada, United States,
 Mexico, South & Central America, Asia, Australia & Oceania). Regions are grouped by continent in the

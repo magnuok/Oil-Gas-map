@@ -127,7 +127,7 @@ export function dataAdmin() {
   }
 
   return {
-    name: 'oil-gas-map:data-admin',
+    name: 'crude-atlas:data-admin',
     configureServer: install,
     configurePreviewServer: install,
     config: () => ({

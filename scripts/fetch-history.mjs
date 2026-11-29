@@ -61,7 +61,7 @@ async function cached(name, url, headers = {}) {
   const p = path.join(CACHE, name);
   if (existsSync(p)) return readFileSync(p, 'utf8');
   log('downloading', name);
-  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; oil-gas-map fetch-history)', ...headers } });
+  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; crude-atlas fetch-history)', ...headers } });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   const text = await r.text();
   writeFileSync(p, text);

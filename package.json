@@ -1,9 +1,9 @@
 {
-  "name": "oil-gas-map",
+  "name": "crude-atlas",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Interactive map of oil & gas fields, facilities, pipelines and production – Norway, UK and GEM-backed regions covering the rest of the world, plus country production/consumption and trade flows.",
+  "description": "Crude Atlas – the world's oil & gas, on one map: fields, facilities, pipelines and production for Norway, the UK and GEM-backed regions worldwide, plus country production/consumption and trade flows.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

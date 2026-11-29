@@ -1,7 +1,7 @@
 {
-  "name": "Oil & Gas Map",
-  "short_name": "Oil & Gas",
-  "description": "Interactive map of oil and gas fields, facilities, pipelines and production.",
+  "name": "Crude Atlas",
+  "short_name": "Crude Atlas",
+  "description": "The world's oil & gas, on one map: fields, platforms, pipelines, production, companies and trade flows.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

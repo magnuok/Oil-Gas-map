@@ -3,7 +3,7 @@ import { fmt, msm3ToKboed } from '../lib/format';
 import type { Summary } from '../types';
 import ProductionChart from './ProductionChart';
 
-/** Region overview – shown when nothing is selected (like the "zone" panel in Electricity Maps). */
+/** Region overview – shown when nothing is selected. */
 export default function Overview({ summary, onPick }: { summary: Summary | null; onPick: (id: string) => void }) {
   if (!summary) return <div className="panel-body muted">Loading…</div>;
   const l = summary.last12;
