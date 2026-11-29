@@ -32,7 +32,12 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   and pipelines only appear once they existed. Per-year world totals and largest producers.
 * Region overview: production, oil/gas split, history, largest fields.
 * Search, shareable URLs (`?region=uk,eu&id=uk-field-buzzard`, `?company=aker-bp-asa`,
-  `?country=RUS`, `?year=1973`, `#map=zoom/lat/lng`), mobile bottom-sheet layout.
+  `?country=RUS`, `?year=1973`, `#map=zoom/lat/lng`).
+* **Phone layout (iPhone first)**: a draggable bottom sheet with three snap points (search bar only,
+  half, full – drag the handle, tap it to cycle, or pull the list down from the top), safe-area
+  aware for the notch and home indicator, 16px inputs so iOS does not zoom, larger touch targets,
+  pinch-zoom without accidental rotation/tilt, a full-width Layers panel, a one-row History
+  timeline above the sheet, and *Add to Home Screen* support (manifest + icons, standalone mode).
 
 ## Regions
 | Region | Source | Production | Infrastructure |
@@ -47,11 +52,12 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 ## Run
 ```bash
 npm install
-npm run data:build all   # first time only: builds every snapshot into public/data/ (~10 min, needs internet)
 npm run dev
 ```
-The snapshots in `public/data/` are **not** committed – they are generated locally and refreshed when you
-decide to, so the repository stays small and the data is never older than you want it to be.
+The data snapshots in `public/data/` are committed, so the app works straight after cloning and the
+GitHub Pages deployment (`.github/workflows/deploy.yml`, on every push to `main`) ships exactly the data that
+is in the repository. Nothing refreshes automatically: rebuild a source locally when you want newer figures,
+then commit and push to publish it.
 
 ## Refresh the data
 Open the **Data** tab in the running app (`npm run dev` or `npm run preview`). It lists every source with
@@ -82,8 +88,9 @@ plenty; the GEM feeds and the OWID / Energy Institute series change a few times 
 (Behind an HTTPS proxy, Node ≥ 22.21 needs `NODE_USE_ENV_PROXY=1`. GEM needs Node ≥ 22.13 for the built-in
 `node:sqlite`. GEM feeds (~170 MB) and the Energy Institute workbook are cached in `.cache/`.)
 
-The built app is fully static and can be hosted anywhere (e.g. GitHub Pages: `BASE=/oil-gas-map/ npm run build`);
-deploy `dist/` together with the generated `public/data/`.
+The built app is fully static. Pushing to `main` deploys it to GitHub Pages (`BASE=/<repo>/ npm run build`
+in the workflow); the Data tab on the published site shows the snapshot status but cannot refresh – that is
+done locally and committed.
 
 ## Structure
 ```
@@ -99,7 +106,7 @@ scripts/gem-regions.mjs   country lists of the GEM regions (ids match src/config
 scripts/fetch-countries.mjs OWID/Energy Institute/EIA → annual country production & consumption
 scripts/fetch-trade.mjs   Natural Earth outlines + Energy Institute trade matrices → countries.geojson, trade.json
 scripts/fetch-history.mjs OWID (Etemad & Luciani, EI, EIA) + EIA 1859–1899 → history.json (annual production per country)
-public/data/<region>/     generated data snapshot per region (git-ignored); countries.json, countries.geojson,
+public/data/<region>/     committed data snapshot per region; countries.json, countries.geojson,
                           trade.json, history.json are global; manifest.json describes all of them
 src/config/regions.ts     region registry with continent groups (add DK, NL, US-GoM … here)
 src/config/historyEvents.ts  curated storyline for the History timeline (year, place, text, Wikipedia link, field id)

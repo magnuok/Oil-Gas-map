@@ -40,7 +40,11 @@ interface Props {
   onPickEvent: (id: string) => void;
   /** incremented when a snapshot was rebuilt – all loaded sources are fetched again */
   dataVersion: number;
+  /** px of the map covered by the mobile bottom sheet (0 on desktop) */
+  bottomInset?: number;
 }
+
+const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
 const PICK_ORDER = [HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
 
@@ -55,7 +59,9 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
+  const insetRef = useRef(bottomInset);
+  insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const regionIdsRef = useRef(regions);
@@ -104,17 +110,25 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     // `hash: 'map'` would keep the previous region's camera; only honour it on first mount
     if (!firstInit.current) window.history.replaceState(null, '', location.pathname + location.search);
     firstInit.current = false;
+    const desktop = window.innerWidth > 800;
     const map = new maplibregl.Map({
       container: ref.current!,
       style: styleFor(layers.basemap),
       bounds,
-      fitBoundsOptions: { padding: { top: 40, bottom: 40, left: window.innerWidth > 800 ? 420 : 20, right: 40 } },
+      fitBoundsOptions: { padding: desktop ? { top: 40, bottom: 40, left: 420, right: 40 } : { top: 60, bottom: insetRef.current + 20, left: 16, right: 16 } },
+      // phones: no accidental rotation/tilt with two fingers, and keep the canvas light on retina screens
+      pitchWithRotate: desktop,
+      dragRotate: desktop,
+      touchPitch: desktop,
+      maxPitch: desktop ? 60 : 0,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       attributionControl: false,
       hash: 'map',
     });
     mapRef.current = map;
     styleReady.current = false;
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-right');
+    if (!desktop) map.touchZoomRotate.disableRotation();
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false, showCompass: desktop }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
     map.addControl(
       new maplibregl.AttributionControl({
@@ -416,7 +430,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (!map || !flyTo) return;
     const [w, s, e, n] = flyTo.bbox;
     const desktop = window.innerWidth > 800;
-    const pad = { top: 80, bottom: desktop ? 80 : window.innerHeight * 0.55, left: desktop ? 440 : 40, right: desktop ? 80 : 40 };
+    const bottom = desktop ? 80 : Math.min(insetRef.current + 30, window.innerHeight - 140);
+    const pad = { top: desktop ? 80 : 70, bottom, left: desktop ? 440 : 30, right: desktop ? 80 : 30 };
     if (w === e && s === n) map.flyTo({ center: [w, s], zoom: flyTo.zoom ?? Math.max(map.getZoom(), 10), padding: pad, duration: 1200 });
     else map.fitBounds([w, s, e, n], { padding: pad, maxZoom: 11, duration: 1200 });
   }, [flyTo]);
@@ -436,7 +451,8 @@ const kindToSource: Record<string, SourceId> = {
 function pick(map: MLMap, point: maplibregl.Point, include: (layerId: string) => boolean = () => true): MapGeoJSONFeature | undefined {
   const layers = PICK_ORDER.filter((l) => include(l) && map.getLayer(l));
   if (!layers.length) return;
-  const r = 6;
+  // fingers are less precise than a mouse pointer
+  const r = COARSE ? 14 : 6;
   const feats = map.queryRenderedFeatures(
     [
       [point.x - r, point.y - r],
