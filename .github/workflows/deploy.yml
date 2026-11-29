@@ -2,8 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    # Publishes the mobile branch for testing. Switch to `main` once the mobile layout is merged.
-    branches: [claude/dreamy-pascal-6rd2sy]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
