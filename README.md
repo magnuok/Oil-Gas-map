@@ -8,7 +8,7 @@ Mexico, South & Central America, Asia, Australia & Oceania). Regions are grouped
 picker; select one, a whole continent, or any mix to compare them on one map.
 
 ## Features
-* Dark/light vector map (MapLibre GL) with toggleable layers: fields, **production bubbles**
+* Vector map (MapLibre GL) in a **Paper** (default) or **Ink** theme, with toggleable layers: fields, **production bubbles**
   (area ∝ output), discoveries, platforms & plants (icons by type, gold ring = processing),
   subsea templates, pipelines (by medium & diameter), wellbores, production licences, quadrant grid.
 * Click anything → fact box: status, operator, licensees, reserves, description, photos
@@ -114,6 +114,7 @@ src/map/                  MapLibre view, layer styles, facility icons, world lay
 src/components/           sidebar panels, charts, companies, countries, history + timeline bar, data tab, gallery, layer control
 src/lib/dataAdmin.ts      client for the local refresh API (falls back to manifest.json when served statically)
 docs/DATA_SOURCES.md      open data providers (national regulators, OGIM, GEM …) and roadmap
+docs/BRAND.md             brand guide: mark, colours (Paper / Ink), typography, icon files in public/icons/
 ```
 
 ## Data & licences

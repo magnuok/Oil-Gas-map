@@ -9,6 +9,7 @@ import History from './components/History';
 import TimelineBar from './components/TimelineBar';
 import Search from './components/Search';
 import DataAdmin from './components/DataAdmin';
+import Logo from './components/Logo';
 import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
 import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
@@ -33,7 +34,7 @@ const DEFAULT_LAYERS: LayerState = {
   },
   fieldColor: 'hc',
   showInactive: false,
-  basemap: 'dark',
+  basemap: 'light',
   minProductionKboed: 0,
   minAreaKm2: 0,
   world: { countries: true, flows: true, metric: 'balance', fuel: 'total', minFlowMtoe: 5 },
@@ -442,7 +443,7 @@ export default function App() {
         )}
         <header className="brand">
           <div className="logo" aria-hidden>
-            <svg viewBox="0 0 32 32" width="26" height="26"><circle cx="16" cy="16" r="15" fill="#f5a524" /><path d="M16 6c-4.5 6.5-6.5 9.5-6.5 12.5a6.5 6.5 0 0 0 13 0C22.5 15.5 20.5 12.5 16 6z" fill="#0f172a" /></svg>
+            <Logo size={30} />
           </div>
           <div>
             <h1>Crude Atlas</h1>

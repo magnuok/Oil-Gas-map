@@ -133,10 +133,10 @@ export default function LayerControl({ state, onChange, onOpen }: { state: Layer
           )}
 
           <div className="sep" />
-          <div className="kicker">Basemap</div>
+          <div className="kicker">Theme</div>
           <div className="seg full">
-            <button className={state.basemap === 'dark' ? 'on' : ''} onClick={() => set({ basemap: 'dark' })}>Dark</button>
-            <button className={state.basemap === 'light' ? 'on' : ''} onClick={() => set({ basemap: 'light' })}>Light</button>
+            <button className={state.basemap === 'light' ? 'on' : ''} onClick={() => set({ basemap: 'light' })}>Paper</button>
+            <button className={state.basemap === 'dark' ? 'on' : ''} onClick={() => set({ basemap: 'dark' })}>Ink</button>
           </div>
         </div>
       )}
