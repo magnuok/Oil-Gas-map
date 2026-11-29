@@ -16,8 +16,12 @@ const LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'grid', label: 'Quadrant grid' },
 ];
 
-export default function LayerControl({ state, onChange }: { state: LayerState; onChange: (s: LayerState) => void }) {
-  const [open, setOpen] = useState(window.innerWidth > 800);
+export default function LayerControl({ state, onChange, onOpen }: { state: LayerState; onChange: (s: LayerState) => void; onOpen?: () => void }) {
+  const [open, setOpenState] = useState(window.innerWidth > 800);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (next) onOpen?.();
+  };
   const set = (patch: Partial<LayerState>) => onChange({ ...state, ...patch });
   const toggle = (id: LayerId) => set({ visible: { ...state.visible, [id]: !state.visible[id] } });
 
@@ -27,7 +31,8 @@ export default function LayerControl({ state, onChange }: { state: LayerState; o
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M12 2 2 7l10 5 10-5-10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" />
         </svg>
-        Layers
+        <span className="layers-label">Layers</span>
+        {open && <span className="layers-close" aria-hidden>✕</span>}
       </button>
       {open && (
         <div className="layers-body">

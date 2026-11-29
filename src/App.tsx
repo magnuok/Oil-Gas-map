@@ -12,6 +12,8 @@ import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
 import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
 import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
+import { useIsMobile } from './lib/useMobile';
+import { useSheet } from './lib/sheet';
 import { loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
 import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
 
@@ -82,7 +84,16 @@ export default function App() {
     follow: true,
   }));
   const [hover, setHover] = useState<{ name: string; sub: string; x: number; y: number } | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpenDesktop, setPanelOpenDesktop] = useState(true);
+  const mobile = useIsMobile();
+  const sheet = useSheet(mobile);
+  const { ensure: ensureSheet, limit: limitSheet } = sheet;
+  /** Desktop: open the sidebar. Phone: make sure at least half of the bottom sheet is showing. */
+  const setPanelOpen = useCallback((open: boolean) => {
+    setPanelOpenDesktop(open);
+    if (open) ensureSheet('half');
+  }, [ensureSheet]);
+  const panelOpen = panelOpenDesktop;
   const regionPicker = useRef<HTMLDetailsElement>(null);
   const index = useRef(new Map<string, GeoJSON.Feature>());
   const [, setIndexVersion] = useState(0);
@@ -206,8 +217,9 @@ export default function App() {
     setHist((h) => ({ ...h, year: e.year, eventId: e.id, playing: false }));
     setSelectedId(null);
     setPanelOpen(true);
+    limitSheet('half');
     setFlyTo({ bbox: [e.lon, e.lat, e.lon, e.lat], key: Date.now(), zoom: e.zoom ?? 4.5 });
-  }, []);
+  }, [setPanelOpen, limitSheet]);
   // playback: one year per tick, lingering on years with a storyline event (and flying there when following)
   const histRef = useRef(hist);
   histRef.current = hist;
@@ -251,6 +263,7 @@ export default function App() {
   const openTab = (next: Tab) => {
     setTab(next);
     setSelectedId(null);
+    ensureSheet('half');
     if (next !== 'companies') setCompanyId(null);
     if (next !== 'history') setHist((h) => (h.playing ? { ...h, playing: false } : h));
     if (next === 'history' && historyData) setFlyTo({ bbox: WORLD_BBOX, key: Date.now() });
@@ -276,8 +289,9 @@ export default function App() {
     const f = index.current.get(id);
     setSelectedId(id);
     setPanelOpen(true);
+    if (f) limitSheet('half');
     if (f) setFlyTo({ bbox: bbox(f.geometry), key: Date.now() });
-  }, []);
+  }, [setPanelOpen, limitSheet]);
 
   /** Open a field from a story card – switching on its region first when it is not loaded. */
   const showField = useCallback(
@@ -314,10 +328,13 @@ export default function App() {
           const bb = bbox(g);
           b = b ? [Math.min(b[0], bb[0]), Math.min(b[1], bb[1]), Math.max(b[2], bb[2]), Math.max(b[3], bb[3])] : bb;
         }
-        if (b) setFlyTo({ bbox: b, key: Date.now() });
+        if (b) {
+          limitSheet('half');
+          setFlyTo({ bbox: b, key: Date.now() });
+        }
       }
     },
-    [companies],
+    [companies, setPanelOpen, limitSheet],
   );
 
   const selected = selectedId ? (index.current.get(selectedId)?.properties as BaseProps | undefined) : undefined;
@@ -347,6 +364,7 @@ export default function App() {
       if (!code) return;
       setLayers((l) => (l.world.countries && l.mode !== 'regions' ? l : { ...l, mode: l.mode === 'regions' ? 'world' : l.mode, world: { ...l.world, countries: true } }));
       if (!fly) return;
+      limitSheet('half');
       loadCountryOutlines()
         .then((fc) => {
           const f = fc.features.find((x) => x.properties.code === code);
@@ -358,7 +376,7 @@ export default function App() {
         })
         .catch(() => undefined);
     },
-    [],
+    [setPanelOpen, limitSheet],
   );
   const selectedRegion = selectedId
     ? regions.find((id) => selectedId.startsWith(`${id}-`)) ?? regions[0]
@@ -383,7 +401,11 @@ export default function App() {
   }, [selected?.id]);
 
   return (
-    <div className={`app theme-${layers.basemap}${historyOn ? ' has-timeline' : ''}`}>
+    <div
+      ref={sheet.rootRef}
+      className={`app theme-${layers.basemap}${historyOn ? ' has-timeline' : ''}${mobile ? ` is-mobile sheet-${sheet.snap}` : ''}`}
+      style={mobile ? ({ '--sheet-h': `${sheet.height}px` } as React.CSSProperties) : undefined}
+    >
       <MapView
         regions={regions}
         layers={layers}
@@ -397,9 +419,15 @@ export default function App() {
         companyShares={companyShares}
         history={historyOn && historyData ? { data: historyData, year: hist.year, fuel: hist.fuel, eventId: activeEvent?.id ?? null } : null}
         onPickEvent={pickEvent}
+        bottomInset={mobile ? sheet.height : 0}
       />
 
-      <aside className={`sidebar ${panelOpen ? 'open' : 'closed'}`}>
+      <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}`}>
+        {mobile && (
+          <div className="sheet-handle" {...sheet.handleProps} role="button" aria-label="Resize panel" title="Drag or tap to resize">
+            <span />
+          </div>
+        )}
         <header className="brand">
           <div className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="26" height="26"><circle cx="16" cy="16" r="15" fill="#f5a524" /><path d="M16 6c-4.5 6.5-6.5 9.5-6.5 12.5a6.5 6.5 0 0 0 13 0C22.5 15.5 20.5 12.5 16 6z" fill="#0f172a" /></svg>
@@ -413,7 +441,7 @@ export default function App() {
           </button>
         </header>
         <div className="toolbar">
-          <details ref={regionPicker} className="region-picker">
+          <details ref={regionPicker} className="region-picker" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) ensureSheet('full'); }}>
             <summary>{regionLabel}</summary>
             <div className="region-options">
               <label className="region-group-head region-world">
@@ -448,7 +476,7 @@ export default function App() {
               })}
             </div>
           </details>
-          <Search index={index.current} onPick={pick} />
+          <Search index={index.current} onPick={pick} onFocus={mobile ? () => ensureSheet('full') : undefined} />
           <div className="tabs" role="tablist">
             <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => openTab('overview')}>Overview</button>
             <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => openTab('companies')}>Companies</button>
@@ -456,7 +484,7 @@ export default function App() {
             <button role="tab" className={tab === 'history' ? 'on' : ''} onClick={() => openTab('history')}>History</button>
           </div>
         </div>
-        <div className="panel-scroll">
+        <div className="panel-scroll" ref={sheet.scrollRef}>
           {selected ? (
             <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
           ) : tab === 'history' ? (
@@ -485,7 +513,7 @@ export default function App() {
         </div>
       </aside>
 
-      <LayerControl state={layers} onChange={setLayers} />
+      <LayerControl state={layers} onChange={setLayers} onOpen={mobile ? () => sheet.limit('peek') : undefined} />
 
       {historyOn && (
         <TimelineBar
@@ -507,13 +535,15 @@ export default function App() {
       )}
       {!company && historyOn && (
         <div className="focus-chip">
-          <b>History · {hist.year}</b> {hist.year < timelineTo ? '· only infrastructure dated to this year or earlier is shown' : '· present day'}
+          <b>History · {hist.year}</b>{' '}
+          <span className="chip-more">{hist.year < timelineTo ? '· only infrastructure dated to this year or earlier is shown' : '· present day'}</span>
           <button onClick={() => openTab('overview')} aria-label="Back to today" title="Back to today">✕</button>
         </div>
       )}
       {!company && !historyOn && layers.mode !== 'regions' && (
         <div className="focus-chip">
-          <b>World energy</b> {layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}
+          <b>World energy</b>{' '}
+          <span className="chip-more">{layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}</span>
           <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
         </div>
       )}
