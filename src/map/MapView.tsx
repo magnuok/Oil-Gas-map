@@ -10,6 +10,7 @@ import { addFacilityIcons } from './icons';
 import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFlowArrowIcons, buildCountriesData, buildFlowsData, buildWorldLayers, type CountryFeatureProps, type FlowFeatureProps } from './world';
 import { HISTORY_INTERACTIVE, HISTORY_LAYER_IDS, HISTORY_SOURCES, buildHistoryBubbles, buildHistoryEvents, buildHistoryLayers, type HistoryBubbleProps, type HistoryEventProps } from './history';
 import { EVENT_KIND_LABELS } from '../config/historyEvents';
+import type { LocateStatus, UserLocation } from '../lib/nearby';
 
 /** Timeline state mirrored to the map while the History tab is open */
 export interface MapHistory {
@@ -42,6 +43,11 @@ interface Props {
   dataVersion: number;
   /** px of the map covered by the mobile bottom sheet (0 on desktop) */
   bottomInset?: number;
+  /** device position (Near me) – drawn as a blue dot */
+  userLocation?: UserLocation | null;
+  locateStatus?: LocateStatus;
+  /** the "locate me" map button was pressed */
+  onLocate?: () => void;
 }
 
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -59,7 +65,7 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
@@ -79,8 +85,14 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
   const appliedCountry = useRef<string | null>(null);
   const sharesRef = useRef(companyShares);
   sharesRef.current = companyShares;
-  const cb = useRef({ onSelect, onData, onHover, onPickCountry, onPickEvent });
-  cb.current = { onSelect, onData, onHover, onPickCountry, onPickEvent };
+  const cb = useRef({ onSelect, onData, onHover, onPickCountry, onPickEvent, onLocate });
+  cb.current = { onSelect, onData, onHover, onPickCountry, onPickEvent, onLocate };
+  const userMarker = useRef<maplibregl.Marker | null>(null);
+  const locateBtn = useRef<HTMLButtonElement | null>(null);
+  const userLocRef = useRef(userLocation);
+  userLocRef.current = userLocation;
+  const locateStatusRef = useRef(locateStatus);
+  locateStatusRef.current = locateStatus;
   // world layer data (independent of the region, so it survives map re-creation)
   const worldCountries = useRef<{ polygons: GeoJSON.FeatureCollection; labels: GeoJSON.FeatureCollection; energy: CountriesFile } | null>(null);
   const worldFlowsFuel = useRef<string | null>(null);
@@ -130,6 +142,9 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (!desktop) map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false, showCompass: desktop }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+    map.addControl(new LocateControl(() => cb.current.onLocate?.(), (btn) => { locateBtn.current = btn; paintLocate(btn, locateStatusRef.current); }), 'bottom-right');
+    userMarker.current = null;
+    placeUserMarker(map);
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
@@ -425,6 +440,30 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataVersion]);
 
+  // --- user position ---------------------------------------------------------
+  function placeUserMarker(map: MLMap) {
+    const loc = userLocRef.current;
+    if (!loc) {
+      userMarker.current?.remove();
+      userMarker.current = null;
+      return;
+    }
+    if (!userMarker.current) {
+      const el = document.createElement('div');
+      el.className = 'user-dot';
+      userMarker.current = new maplibregl.Marker({ element: el }).setLngLat([loc.lon, loc.lat]).addTo(map);
+    }
+    userMarker.current.setLngLat([loc.lon, loc.lat]);
+    const el = userMarker.current.getElement();
+    el.title = `You are here (±${Math.round(loc.accuracy)} m)`;
+    el.classList.toggle('stale', locateStatusRef.current !== 'on');
+  }
+  useEffect(() => {
+    if (mapRef.current) placeUserMarker(mapRef.current);
+    if (locateBtn.current) paintLocate(locateBtn.current, locateStatus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLocation, locateStatus]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !flyTo) return;
@@ -512,4 +551,35 @@ function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub
   else if (p.kind === 'pipeline') sub += ` · ${p.medium ?? ''} ${p.dimension ? `${p.dimension}"` : ''}`;
   else if (p.status) sub += ` · ${String(p.status).toLowerCase()}`;
   return { name: p.name, sub };
+}
+
+/** Map button that starts/stops "Near me" location tracking. */
+class LocateControl implements maplibregl.IControl {
+  private el: HTMLDivElement | null = null;
+  constructor(private onClick: () => void, private onButton: (btn: HTMLButtonElement) => void) {}
+  onAdd() {
+    const el = document.createElement('div');
+    el.className = 'maplibregl-ctrl maplibregl-ctrl-group locate-ctrl';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'locate-btn';
+    btn.innerHTML = '<span class="locate-ico" aria-hidden="true"></span>';
+    btn.addEventListener('click', this.onClick);
+    el.appendChild(btn);
+    this.el = el;
+    this.onButton(btn);
+    return el;
+  }
+  onRemove() {
+    this.el?.remove();
+    this.el = null;
+  }
+}
+
+function paintLocate(btn: HTMLButtonElement, status: LocateStatus) {
+  btn.classList.toggle('on', status === 'on');
+  btn.classList.toggle('asking', status === 'asking');
+  const label = status === 'on' ? 'Show what is near me' : status === 'asking' ? 'Finding your position…' : 'Show my location';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
 }

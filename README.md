@@ -23,6 +23,11 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   chooses between *Infrastructure*, *World energy* or *Both*, so the global layers never have to
   compete with fields and platforms. Click a country for its production/consumption and trading
   partners; rank the largest producers, consumers, net exporters and net importers.
+* **Near me**: the ⦿ map button (or the *Near me* tab) uses the device's location (browser Geolocation API:
+  GPS, Wi-Fi or cell) to show a live blue dot and list the fields, platforms, pipelines and discoveries within
+  10–250 km, nearest first, with distance and compass direction ("You are above" for fields you are inside).
+  The regions around you are loaded automatically. The position never leaves the device – no account or
+  server needed. Requires HTTPS (GitHub Pages is) or localhost.
 * Map filters for minimum field production, minimum field-polygon area and minimum trade flow,
   useful when viewing several regions or the whole world.
 * **History** tab: a timeline from the first drilled wells (1846) to today. Drag the year slider or

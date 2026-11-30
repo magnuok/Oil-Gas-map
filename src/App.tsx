@@ -10,6 +10,8 @@ import TimelineBar from './components/TimelineBar';
 import Search from './components/Search';
 import DataAdmin from './components/DataAdmin';
 import Logo from './components/Logo';
+import Nearby from './components/Nearby';
+import { findNearby, useGeolocation, type NearbyItem } from './lib/nearby';
 import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
 import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
@@ -42,7 +44,8 @@ const DEFAULT_LAYERS: LayerState = {
 
 const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
 const ALL_REGION_IDS = REGIONS.filter((r) => r.available).map((r) => r.id);
-type Tab = 'overview' | 'companies' | 'countries' | 'history' | 'data';
+type Tab = 'overview' | 'nearby' | 'companies' | 'countries' | 'history' | 'data';
+const TAB_LABELS: Record<Tab, string> = { overview: 'Overview', nearby: 'Near me', companies: 'Companies', countries: 'Countries', history: 'History', data: 'Data' };
 /** How long playback lingers on a year that has a storyline event (ms) */
 const EVENT_HOLD_MS = 2500;
 
@@ -65,12 +68,14 @@ export default function App() {
     return available.length ? available : ['no'];
   });
   const regionKey = regions.join(',');
+  const regionsRef = useRef(regions);
+  regionsRef.current = regions;
   const [layers, setLayers] = useState<LayerState>(loadLayerPrefs);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'data' ? 'data' : 'overview');
+  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'data' ? 'data' : params.get('tab') === 'nearby' ? 'nearby' : 'overview');
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
@@ -102,6 +107,8 @@ export default function App() {
   const index = useRef(new Map<string, GeoJSON.Feature>());
   const [, setIndexVersion] = useState(0);
   const pendingFly = useRef<string | null>(selectedId);
+  /** Near me: a region was added around the user – re-centre once the new map has data (the map is re-created). */
+  const pendingCenter = useRef<[number, number] | null>(null);
 
   /** Changing the selected coverage invalidates features and selections from the old map sources. */
   const setRegionSelection = useCallback((ids: string[]) => {
@@ -197,7 +204,7 @@ export default function App() {
     else u.searchParams.delete('country');
     if (tab === 'history') u.searchParams.set('year', String(hist.year));
     else u.searchParams.delete('year');
-    if (tab === 'data') u.searchParams.set('tab', 'data');
+    if (tab === 'data' || tab === 'nearby') u.searchParams.set('tab', tab);
     else u.searchParams.delete('tab');
     history.replaceState(null, '', u);
   }, [regionKey, selectedId, companyId, countryCode, tab, hist.year]);
@@ -285,6 +292,11 @@ export default function App() {
     if (s === 'fieldpoints') return; // same ids as fields
     for (const f of fc.features) if (f.properties?.id) index.current.set(f.properties.id, f);
     setIndexVersion((v) => v + 1);
+    if (pendingCenter.current) {
+      const [lon, lat] = pendingCenter.current;
+      pendingCenter.current = null;
+      setFlyTo({ bbox: [lon, lat, lon, lat], key: Date.now(), zoom: 8 });
+    }
     if (pendingFly.current && index.current.has(pendingFly.current)) {
       const f = index.current.get(pendingFly.current)!;
       pendingFly.current = null;
@@ -347,6 +359,66 @@ export default function App() {
       }
     },
     [companies, setPanelOpen, limitSheet],
+  );
+
+  // --- Near me ------------------------------------------------------------------
+  const geo = useGeolocation();
+  /** fly to the first fix after the user asked for their location */
+  const centerOnFix = useRef(false);
+  const centerOnMe = useCallback(() => {
+    const loc = geo.location;
+    if (!loc) return;
+    limitSheet('half');
+    setFlyTo({ bbox: [loc.lon, loc.lat, loc.lon, loc.lat], key: Date.now(), zoom: 8 });
+  }, [geo.location, limitSheet]);
+  const startLocating = useCallback(() => {
+    centerOnFix.current = true;
+    geo.start();
+  }, [geo.start]);
+  /** Map button: start tracking, or (when already tracking) re-centre; either way show the Near me list. */
+  const onLocate = useCallback(() => {
+    setTab('nearby');
+    setSelectedId(null);
+    setCompanyId(null);
+    setPanelOpen(true);
+    if (geo.status === 'on' || geo.status === 'asking') {
+      if (geo.status === 'on') centerOnMe();
+    } else startLocating();
+  }, [geo.status, centerOnMe, startLocating, setPanelOpen]);
+  useEffect(() => {
+    const loc = geo.location;
+    if (!loc || !centerOnFix.current) return;
+    centerOnFix.current = false;
+    setLayers((l) => (l.mode === 'world' ? { ...l, mode: 'regions' } : l));
+    centerOnMe();
+    // make sure the infrastructure around the user is on the map: add the regions the nearest features come from
+    // (region bounding boxes overlap – Texas is inside the Mexico box – so the data decides, not the bbox)
+    findNearby(loc, 50, 20)
+      .then(({ items }) => {
+        const missing = [...new Set(items.map((i) => i.region))].filter((id) => !regionsRef.current.includes(id));
+        if (!missing.length) return;
+        pendingCenter.current = [loc.lon, loc.lat];
+        setRegionSelection([...regionsRef.current, ...missing]);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geo.location]);
+  const pickNearby = useCallback(
+    (item: NearbyItem) => {
+      const need =
+        item.kind === 'facility' ? (item.props.category === 'subsea' ? 'subsea' : 'facilities')
+          : item.kind === 'field' ? 'fields' : item.kind === 'discovery' ? 'discoveries' : 'pipelines';
+      setLayers((l) => (l.visible[need] && l.mode !== 'world' ? l : { ...l, mode: l.mode === 'world' ? 'regions' : l.mode, visible: { ...l.visible, [need]: true } }));
+      if (regions.includes(item.region) && index.current.has(item.id)) {
+        pick(item.id);
+        return;
+      }
+      if (!regions.includes(item.region)) setRegionSelection([...regions, item.region]);
+      pendingFly.current = item.id;
+      setSelectedId(item.id);
+      setPanelOpen(true);
+    },
+    [regions, setRegionSelection, pick, setPanelOpen],
   );
 
   const selected = selectedId ? (index.current.get(selectedId)?.properties as BaseProps | undefined) : undefined;
@@ -433,6 +505,9 @@ export default function App() {
         onPickEvent={pickEvent}
         dataVersion={dataVersion}
         bottomInset={mobile ? sheet.height : 0}
+        userLocation={geo.location}
+        locateStatus={geo.status}
+        onLocate={onLocate}
       />
 
       <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}`}>
@@ -492,6 +567,7 @@ export default function App() {
           <Search index={index.current} onPick={pick} onFocus={mobile ? () => ensureSheet('full') : undefined} />
           <div className="tabs" role="tablist">
             <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => openTab('overview')}>Overview</button>
+            <button role="tab" className={tab === 'nearby' ? 'on' : ''} onClick={() => openTab('nearby')} title="What is near your current location">Near me</button>
             <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => openTab('companies')}>Companies</button>
             <button role="tab" className={tab === 'countries' ? 'on' : ''} onClick={() => openTab('countries')}>Countries</button>
             <button role="tab" className={tab === 'history' ? 'on' : ''} onClick={() => openTab('history')}>History</button>
@@ -500,9 +576,20 @@ export default function App() {
         </div>
         <div className="panel-scroll" ref={sheet.scrollRef}>
           {selected ? (
-            <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} />
+            <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} backLabel={TAB_LABELS[tab]} />
           ) : tab === 'history' ? (
             <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={showField} />
+          ) : tab === 'nearby' ? (
+            <Nearby
+              status={geo.status}
+              location={geo.location}
+              error={geo.error}
+              onStart={startLocating}
+              onStop={geo.stop}
+              onCenter={centerOnMe}
+              onPick={pickNearby}
+              dataVersion={dataVersion}
+            />
           ) : tab === 'data' ? (
             <DataAdmin onRefreshed={onDataRefreshed} />
           ) : tab === 'countries' ? (

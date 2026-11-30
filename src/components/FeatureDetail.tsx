@@ -10,6 +10,8 @@ import { iconDataUrl } from '../map/icons';
 import { companySlug } from '../lib/data';
 
 interface Props {
+  /** label of the back button (the tab the detail was opened from) */
+  backLabel?: string;
   props: BaseProps;
   region: string;
   /** all loaded features by id, used for cross links */
@@ -28,7 +30,7 @@ const KIND_LABEL: Record<string, string> = {
   licence: 'Production licence',
 };
 
-export default function FeatureDetail({ props: p, region, index, onPick, onPickCompany, onClose }: Props) {
+export default function FeatureDetail({ props: p, region, index, onPick, onPickCompany, onClose, backLabel = 'Overview' }: Props) {
   const color =
     p.kind === 'facility'
       ? FACILITY_COLORS[String(p.category)] ?? FACILITY_COLORS.other
@@ -39,7 +41,7 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
   return (
     <div className="panel-body">
       <div className="detail-head">
-        <button className="back" onClick={onClose} aria-label="Back to overview">← Overview</button>
+        <button className="back" onClick={onClose} aria-label={`Back to ${backLabel.toLowerCase()}`}>← {backLabel}</button>
       </div>
       <div className="kicker">
         {p.kind === 'facility' ? (
