@@ -421,7 +421,7 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
   /* --- map controls ride on top of the sheet --- */
   .maplibregl-ctrl-bottom-right { bottom: var(--sheet-h, 0px); transition: bottom 0.32s cubic-bezier(0.2, 0.9, 0.25, 1); }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group:not(.locate-ctrl) { display: none; } /* pinch to zoom instead */
-  .locate-ctrl button.locate-btn { width: 44px; height: 44px; }
+  .locate-ctrl button.locate-btn, .locate-ctrl button.imagery-btn { width: 44px; height: 44px; }
   .maplibregl-ctrl-bottom-left { bottom: var(--sheet-h, 0px); }
   .sheet-full .maplibregl-ctrl-bottom-right, .sheet-full .maplibregl-ctrl-bottom-left { visibility: hidden; }
 
@@ -517,8 +517,11 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
 .user-dot.stale { background: #8a8a8a; }
 .user-dot.stale::after { animation: none; opacity: 0; }
 @keyframes user-pulse { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
-.maplibregl-ctrl button.locate-btn .locate-ico { display: block; width: 18px; height: 18px; margin: auto; border: 2px solid currentColor; border-radius: 50%; position: relative; color: var(--text); }
-.maplibregl-ctrl button.locate-btn .locate-ico::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: currentColor; }
-.maplibregl-ctrl button.locate-btn.on .locate-ico { color: #2f7de1; }
-.maplibregl-ctrl button.locate-btn.asking .locate-ico { animation: locate-blink 1s steps(2) infinite; }
+.maplibregl-ctrl button.locate-btn .ico { display: block; width: 18px; height: 18px; margin: auto; border: 2px solid currentColor; border-radius: 50%; position: relative; color: var(--text); }
+.maplibregl-ctrl button.locate-btn .ico::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: currentColor; }
+.maplibregl-ctrl button.locate-btn.on .ico { color: #2f7de1; }
+.maplibregl-ctrl button.locate-btn.asking .ico { animation: locate-blink 1s steps(2) infinite; }
+.maplibregl-ctrl button.imagery-btn .ico-svg { display: block; margin: auto; color: var(--text); }
+.maplibregl-ctrl button.imagery-btn.on .ico-svg { color: #2f7de1; }
+.locate-ctrl button.imagery-btn { width: 29px; height: 29px; }
 @keyframes locate-blink { 50% { opacity: .3; } }

@@ -21,6 +21,9 @@ interface Props {
   onStop: () => void;
   onCenter: () => void;
   onPick: (item: NearbyItem) => void;
+  /** search radius in km (also drawn on the map) */
+  radius: number;
+  onRadius: (km: number) => void;
   /** bumped when data snapshots are rebuilt */
   dataVersion: number;
 }
@@ -29,8 +32,7 @@ interface Props {
  * "Near me": what oil & gas infrastructure is around the device's current position.
  * The position stays in the browser – there is no account and nothing is uploaded.
  */
-export default function Nearby({ status, location, error, onStart, onStop, onCenter, onPick, dataVersion }: Props) {
-  const [radius, setRadius] = useState(() => Number(localStorage.getItem('ogm.nearbyRadius')) || 50);
+export default function Nearby({ status, location, error, onStart, onStop, onCenter, onPick, dataVersion, radius, onRadius: setRadius }: Props) {
   const [kind, setKind] = useState<'all' | FeatureKind>('all');
   const [result, setResult] = useState<{ items: NearbyItem[]; regions: string[] } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -39,9 +41,6 @@ export default function Nearby({ status, location, error, onStart, onStop, onCen
   const grid = radius / 20 / 111;
   const qLat = location ? Math.round(location.lat / grid) : null;
   const qLon = location ? Math.round(location.lon / grid) : null;
-  useEffect(() => {
-    try { localStorage.setItem('ogm.nearbyRadius', String(radius)); } catch { /* ignore */ }
-  }, [radius]);
   useEffect(() => {
     if (!location) return;
     let active = true;

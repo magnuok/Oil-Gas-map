@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { HC_COLORS, HC_FALLBACK, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
 
@@ -6,6 +6,38 @@ export const BASEMAPS = {
   dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
   light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
 } as const;
+
+/**
+ * Satellite imagery (Esri World Imagery, no API key) with Esri's boundaries & place names on top.
+ * Glyphs come from the CARTO font server, which serves the fonts our own label layers use.
+ */
+export const SATELLITE: StyleSpecification = {
+  version: 8,
+  glyphs: 'https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    'sat-imagery': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Imagery © <a href="https://www.esri.com/" target="_blank">Esri</a>, Maxar, Earthstar Geographics, and the GIS User Community',
+    },
+    'sat-labels': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+    },
+  },
+  layers: [
+    { id: 'sat-bg', type: 'background', paint: { 'background-color': '#0b1220' } },
+    { id: 'sat-imagery', type: 'raster', source: 'sat-imagery' },
+    { id: 'sat-labels', type: 'raster', source: 'sat-labels', paint: { 'raster-opacity': 0.85 } },
+  ],
+};
+
+/** Label/halo colours follow the map underneath: imagery is dark, like the Ink theme. */
+export const darkMap = (state: Pick<LayerState, 'basemap' | 'imagery'>) => state.basemap === 'dark' || state.imagery === 'satellite';
 
 /** GeoJSON sources: source id → file name in public/data/<region>/ */
 export const SOURCES = {
@@ -90,7 +122,7 @@ const textFont = ['Open Sans Semibold', 'Noto Sans Regular'];
 
 /** Map layers, grouped by UI layer id. Order = draw order (bottom first). */
 export function buildLayers(state: LayerState, company = false, time?: TimeFilter): { group: LayerId; layer: LayerSpecification }[] {
-  const dark = state.basemap === 'dark';
+  const dark = darkMap(state);
   const halo = dark ? '#0b1020' : '#ffffff';
   const text = dark ? '#e2e8f0' : '#1e293b';
   const fields = fieldFilter(state, time);

@@ -27,7 +27,9 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   GPS, Wi-Fi or cell) to show a live blue dot and list the fields, platforms, pipelines and discoveries within
   10–250 km, nearest first, with distance and compass direction ("You are above" for fields you are inside).
   The regions around you are loaded automatically. The position never leaves the device – no account or
-  server needed. Requires HTTPS (GitHub Pages is) or localhost.
+  server needed. The search radius is drawn as a transparent circle on the map. Requires HTTPS (GitHub Pages is) or localhost.
+* **Satellite view**: the globe button on the map (or *Background* in the Layers panel) swaps the map for
+  satellite imagery (Esri World Imagery) with place names on top – Google Earth style.
 * Map filters for minimum field production, minimum field-polygon area and minimum trade flow,
   useful when viewing several regions or the whole world.
 * **History** tab: a timeline from the first drilled wells (1846) to today. Drag the year slider or

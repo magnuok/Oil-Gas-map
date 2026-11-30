@@ -37,6 +37,7 @@ const DEFAULT_LAYERS: LayerState = {
   fieldColor: 'hc',
   showInactive: false,
   basemap: 'light',
+  imagery: 'map',
   minProductionKboed: 0,
   minAreaKm2: 0,
   world: { countries: true, flows: true, metric: 'balance', fuel: 'total', minFlowMtoe: 5 },
@@ -68,6 +69,7 @@ export default function App() {
     return available.length ? available : ['no'];
   });
   const regionKey = regions.join(',');
+  const nearbyRadiusRef = useRef(50);
   const regionsRef = useRef(regions);
   regionsRef.current = regions;
   const [layers, setLayers] = useState<LayerState>(loadLayerPrefs);
@@ -295,7 +297,7 @@ export default function App() {
     if (pendingCenter.current) {
       const [lon, lat] = pendingCenter.current;
       pendingCenter.current = null;
-      setFlyTo({ bbox: [lon, lat, lon, lat], key: Date.now(), zoom: 8 });
+      setFlyTo({ bbox: circleBbox(lon, lat, nearbyRadiusRef.current), key: Date.now() });
     }
     if (pendingFly.current && index.current.has(pendingFly.current)) {
       const f = index.current.get(pendingFly.current)!;
@@ -363,14 +365,26 @@ export default function App() {
 
   // --- Near me ------------------------------------------------------------------
   const geo = useGeolocation();
+  const toggleImagery = useCallback(() => setLayers((l) => ({ ...l, imagery: l.imagery === 'satellite' ? 'map' : 'satellite' })), []);
   /** fly to the first fix after the user asked for their location */
   const centerOnFix = useRef(false);
-  const centerOnMe = useCallback(() => {
+  const [nearbyRadius, setNearbyRadiusState] = useState(() => {
+    try { return Number(localStorage.getItem('ogm.nearbyRadius')) || 50; } catch { return 50; }
+  });
+  nearbyRadiusRef.current = nearbyRadius;
+  /** Centre on the user with the whole search circle in view. */
+  const centerOnMe = useCallback((km = nearbyRadius) => {
     const loc = geo.location;
     if (!loc) return;
     limitSheet('half');
-    setFlyTo({ bbox: [loc.lon, loc.lat, loc.lon, loc.lat], key: Date.now(), zoom: 8 });
-  }, [geo.location, limitSheet]);
+    setFlyTo({ bbox: circleBbox(loc.lon, loc.lat, km), key: Date.now() });
+  }, [geo.location, nearbyRadius, limitSheet]);
+  /** Changing the radius also zooms the map so the whole circle is in view. */
+  const setNearbyRadius = useCallback((km: number) => {
+    setNearbyRadiusState(km);
+    try { localStorage.setItem('ogm.nearbyRadius', String(km)); } catch { /* ignore */ }
+    centerOnMe(km);
+  }, [centerOnMe]);
   const startLocating = useCallback(() => {
     centerOnFix.current = true;
     geo.start();
@@ -508,6 +522,8 @@ export default function App() {
         userLocation={geo.location}
         locateStatus={geo.status}
         onLocate={onLocate}
+        onToggleImagery={toggleImagery}
+        nearbyCircle={tab === 'nearby' && geo.location ? { lon: geo.location.lon, lat: geo.location.lat, km: nearbyRadius } : null}
       />
 
       <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}`}>
@@ -586,9 +602,11 @@ export default function App() {
               error={geo.error}
               onStart={startLocating}
               onStop={geo.stop}
-              onCenter={centerOnMe}
+              onCenter={() => centerOnMe()}
               onPick={pickNearby}
               dataVersion={dataVersion}
+              radius={nearbyRadius}
+              onRadius={setNearbyRadius}
             />
           ) : tab === 'data' ? (
             <DataAdmin onRefreshed={onDataRefreshed} />
@@ -750,4 +768,11 @@ function mergeCompanies(files: CompaniesFile[]): CompaniesFile {
     note: [...new Set(files.map((file) => file.note))].join(' '),
     companies: [...merged.values()].sort((a, b) => b.equity12 - a.equity12),
   };
+}
+
+/** Bounding box of a circle of `km` around a point. */
+function circleBbox(lon: number, lat: number, km: number): [number, number, number, number] {
+  const dLat = km / 110.574;
+  const dLon = km / (111.32 * Math.max(0.05, Math.cos((lat * Math.PI) / 180)));
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 }

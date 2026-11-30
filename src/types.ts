@@ -88,6 +88,8 @@ export interface LayerState {
   fieldColor: 'hc' | 'production';
   showInactive: boolean;
   basemap: 'dark' | 'light';
+  /** what is under the data: the vector map or satellite imagery (Google Earth style) */
+  imagery: 'map' | 'satellite';
   minProductionKboed: number;
   minAreaKm2: number;
   world: WorldLayers;
