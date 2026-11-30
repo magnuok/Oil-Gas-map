@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { compass, findNearby, formatKm, type LocateStatus, type NearbyItem, type UserLocation } from '../lib/nearby';
 import { regionById } from '../config/regions';
+import type { CompassStatus } from '../lib/compass';
 import type { FeatureKind } from '../types';
 
 const RADII = [10, 25, 50, 100, 250];
+const ALERT_KM = [0, 5, 10, 25];
 const KIND_FILTERS: { id: 'all' | FeatureKind; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'field', label: 'Fields' },
@@ -26,13 +28,17 @@ interface Props {
   onRadius: (km: number) => void;
   /** bumped when data snapshots are rebuilt */
   dataVersion: number;
+  compass: { status: CompassStatus; heading: number | null; start: () => void; stop: () => void };
+  /** proximity alert distance in km, 0 = off */
+  alertKm: number;
+  onAlertKm: (km: number) => void;
 }
 
 /**
  * "Near me": what oil & gas infrastructure is around the device's current position.
  * The position stays in the browser – there is no account and nothing is uploaded.
  */
-export default function Nearby({ status, location, error, onStart, onStop, onCenter, onPick, dataVersion, radius, onRadius: setRadius }: Props) {
+export default function Nearby({ status, location, error, onStart, onStop, onCenter, onPick, dataVersion, radius, onRadius: setRadius, compass: cmp, alertKm, onAlertKm }: Props) {
   const [kind, setKind] = useState<'all' | FeatureKind>('all');
   const [result, setResult] = useState<{ items: NearbyItem[]; regions: string[] } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -99,6 +105,15 @@ export default function Nearby({ status, location, error, onStart, onStop, onCen
         </div>
         <div className="nearby-actions">
           {location && <button className="btn small" onClick={onCenter} title="Centre the map on me">Centre</button>}
+          {location && (
+            <button
+              className={`btn small${cmp.status === 'on' || cmp.status === 'waiting' ? ' on' : ''}`}
+              onClick={cmp.status === 'on' || cmp.status === 'waiting' ? cmp.stop : cmp.start}
+              title="Point the arrows the way your phone is facing"
+            >
+              Compass
+            </button>
+          )}
           {status === 'on' || status === 'asking' ? (
             <button className="btn small" onClick={onStop} title="Stop tracking">Stop</button>
           ) : (
@@ -107,6 +122,15 @@ export default function Nearby({ status, location, error, onStart, onStop, onCen
         </div>
       </div>
       {error && <p className="nearby-error small">{error}</p>}
+      {cmp.status === 'on' && cmp.heading != null && (
+        <p className="nearby-facing small">
+          <span className="compass-rose" style={{ transform: `rotate(${-cmp.heading}deg)` }} aria-hidden>N</span>
+          Facing <b>{compass(cmp.heading)}</b> ({Math.round(cmp.heading)}°) – arrows point the way to go. Hold the phone flat, top edge forward.
+        </p>
+      )}
+      {cmp.status === 'waiting' && <p className="muted small">Waiting for the compass…</p>}
+      {cmp.status === 'denied' && <p className="nearby-error small">Compass access was denied. On iPhone: close and reopen the page, then allow Motion &amp; Orientation.</p>}
+      {cmp.status === 'unsupported' && <p className="muted small">This device has no compass (it works on phones and tablets).</p>}
 
       {location && (
         <>
@@ -123,6 +147,15 @@ export default function Nearby({ status, location, error, onStart, onStop, onCen
             ))}
           </div>
 
+          <div className="nearby-alerts">
+            <span className="small muted">Alert me within</span>
+            <div className="seg" role="group" aria-label="Proximity alert distance">
+              {ALERT_KM.map((km) => (
+                <button key={km} className={km === alertKm ? 'on' : ''} onClick={() => onAlertKm(km)}>{km ? `${km} km` : 'Off'}</button>
+              ))}
+            </div>
+          </div>
+
           {!result && loading && <p className="muted">Searching…</p>}
           {result && result.regions.length === 0 && (
             <p className="muted">There is no data coverage around this position yet.</p>
@@ -134,13 +167,13 @@ export default function Nearby({ status, location, error, onStart, onStop, onCen
           {inside.length > 0 && (
             <>
               <h3>You are above</h3>
-              <ul className="nearby-list">{inside.map((i) => <Row key={i.id} item={i} onPick={onPick} />)}</ul>
+              <ul className="nearby-list">{inside.map((i) => <Row key={i.id} item={i} heading={cmp.heading} onPick={onPick} />)}</ul>
             </>
           )}
           {around.length > 0 && (
             <>
               <h3>Within {radius} km{loading ? ' · updating…' : ''}</h3>
-              <ul className="nearby-list">{around.map((i) => <Row key={i.id} item={i} onPick={onPick} />)}</ul>
+              <ul className="nearby-list">{around.map((i) => <Row key={i.id} item={i} heading={cmp.heading} onPick={onPick} />)}</ul>
             </>
           )}
           {result && result.regions.length > 0 && (
@@ -155,7 +188,7 @@ export default function Nearby({ status, location, error, onStart, onStop, onCen
   );
 }
 
-function Row({ item, onPick }: { item: NearbyItem; onPick: (item: NearbyItem) => void }) {
+function Row({ item, heading, onPick }: { item: NearbyItem; heading: number | null; onPick: (item: NearbyItem) => void }) {
   return (
     <li onClick={() => onPick(item)}>
       <span className={`nearby-icon kind-${item.kind}`} aria-hidden>{KIND_ICON[item.kind] ?? '•'}</span>
@@ -166,6 +199,9 @@ function Row({ item, onPick }: { item: NearbyItem; onPick: (item: NearbyItem) =>
       <span className="nearby-dist">
         {item.inside ? 'here' : formatKm(item.km)}
         {item.bearing != null && <span className="muted small"> {compass(item.bearing)}</span>}
+        {item.bearing != null && heading != null && (
+          <span className="nearby-arrow" style={{ transform: `rotate(${item.bearing - heading}deg)` }} aria-label={`${Math.round(((item.bearing - heading + 540) % 360) - 180)}° from where you face`}>↑</span>
+        )}
       </span>
     </li>
   );

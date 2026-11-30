@@ -525,3 +525,23 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
 .maplibregl-ctrl button.imagery-btn.on .ico-svg { color: #2f7de1; }
 .locate-ctrl button.imagery-btn { width: 29px; height: 29px; }
 @keyframes locate-blink { 50% { opacity: .3; } }
+.open-in { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 16px 0 8px; }
+.open-in .btn { text-decoration: none; }
+
+/* compass + proximity alerts */
+.btn.on { border-color: #2f7de1; color: #2f7de1; }
+.nearby-facing { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.compass-rose { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--border); display: grid; place-items: start center; font-size: 9px; font-weight: 700; color: #d64545; line-height: 1; padding-top: 2px; box-sizing: border-box; }
+.nearby-arrow { display: inline-block; margin-left: 6px; color: #2f7de1; font-weight: 700; font-size: 16px; line-height: 1; }
+.nearby-alerts { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
+.nearby .nearby-alerts .seg { margin: 0; flex: 0 1 auto; }
+.user-cone { display: none; position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: translate(-50%, -100%) rotate(var(--heading, 0deg)); transform-origin: 50% 100%;
+  border-left: 16px solid transparent; border-right: 16px solid transparent; border-top: 34px solid rgba(47,125,225,.55); pointer-events: none; }
+.user-dot.has-heading .user-cone { display: block; }
+.proximity-toast { position: absolute; z-index: 30; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--panel-solid); color: var(--text);
+  border: 1px solid #2f7de1; box-shadow: 0 10px 30px rgba(0,0,0,.3); animation: toast-in .25s ease-out; }
+.proximity-toast.initial { border-color: var(--border); }
+.proximity-text { flex: 1; min-width: 0; }
+.proximity-close { background: none; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; padding: 4px; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } }

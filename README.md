@@ -28,6 +28,13 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   10–250 km, nearest first, with distance and compass direction ("You are above" for fields you are inside).
   The regions around you are loaded automatically. The position never leaves the device – no account or
   server needed. The search radius is drawn as a transparent circle on the map. Requires HTTPS (GitHub Pages is) or localhost.
+  * **Compass**: on phones the list gets arrows that point the way to each feature from where the phone is
+    facing, and the blue dot gets a view cone (iPhone asks for Motion & Orientation access).
+  * **Proximity alerts**: *Alert me within* 5/10/25 km toasts (with vibration) when you come close to a field or
+    platform you have not passed yet. Works while the app is open; a system notification is shown when the tab is in
+    the background and the browser allows it (no push server, so nothing arrives once the app is closed).
+  * **Open in Google Maps / Apple Maps** from any feature's fact box – driving directions for onshore plants
+    and landfalls, a pin (satellite view in Apple Maps) for everything offshore.
 * **Satellite view**: the globe button on the map (or *Background* in the Layers panel) swaps the map for
   satellite imagery (Esri World Imagery) with place names on top – Google Earth style.
 * Map filters for minimum field production, minimum field-polygon area and minimum trade flow,

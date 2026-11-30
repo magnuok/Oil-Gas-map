@@ -50,6 +50,8 @@ interface Props {
   onLocate?: () => void;
   /** the satellite/map toggle on the map was pressed */
   onToggleImagery?: () => void;
+  /** compass heading of the device (degrees), shown as a view cone on the user dot */
+  heading?: number | null;
   /** Near me search radius drawn around the user */
   nearbyCircle?: { lon: number; lat: number; km: number } | null;
 }
@@ -70,7 +72,7 @@ const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : s.imagery === 'satellite' ? SATELLITE : BASEMAPS[s.basemap];
 const styleKey = (s: Pick<LayerState, 'basemap' | 'imagery'>) => `${s.basemap}/${s.imagery}`;
 
-export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null }: Props) {
+export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
@@ -93,6 +95,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
   const cb = useRef({ onSelect, onData, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery });
   cb.current = { onSelect, onData, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery };
   const imageryBtn = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef(heading);
+  headingRef.current = heading;
   const circleRef = useRef(nearbyCircle);
   circleRef.current = nearbyCircle;
   const userMarker = useRef<maplibregl.Marker | null>(null);
@@ -467,12 +471,17 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (!userMarker.current) {
       const el = document.createElement('div');
       el.className = 'user-dot';
+      el.innerHTML = '<span class="user-cone"></span>';
       userMarker.current = new maplibregl.Marker({ element: el }).setLngLat([loc.lon, loc.lat]).addTo(map);
     }
     userMarker.current.setLngLat([loc.lon, loc.lat]);
     const el = userMarker.current.getElement();
     el.title = `You are here (±${Math.round(loc.accuracy)} m)`;
     el.classList.toggle('stale', locateStatusRef.current !== 'on');
+    const h = headingRef.current;
+    el.classList.toggle('has-heading', h != null);
+    // rotate with the map's bearing so the cone points the right way on a rotated map
+    if (h != null) el.style.setProperty('--heading', `${h - map.getBearing()}deg`);
   }
   /** Transparent disc + dashed ring for the Near me radius, drawn underneath the infrastructure. */
   function applyCircle(map: MLMap) {
@@ -497,7 +506,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (mapRef.current) placeUserMarker(mapRef.current);
     if (locateBtn.current) paintLocate(locateBtn.current, locateStatus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userLocation, locateStatus]);
+  }, [userLocation, locateStatus, heading]);
 
   useEffect(() => {
     const map = mapRef.current;

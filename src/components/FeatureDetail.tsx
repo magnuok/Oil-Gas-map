@@ -8,6 +8,7 @@ import ProductionChart from './ProductionChart';
 import Gallery from './Gallery';
 import { iconDataUrl } from '../map/icons';
 import { companySlug } from '../lib/data';
+import { mapAppLinks, representativePoint } from '../lib/nearby';
 
 interface Props {
   /** label of the back button (the tab the detail was opened from) */
@@ -68,6 +69,8 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
       {p.kind === 'wellbore' && <WellboreBody p={p} />}
       {p.kind === 'licence' && <LicenceBody p={p} />}
 
+      <OpenInMaps p={p} geometry={index.get(p.id)?.geometry} />
+
       {p.url ? (
         <p className="small">
           <a href={String(p.url)} target="_blank" rel="noreferrer">Open fact page at the source ↗</a>
@@ -78,6 +81,23 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
 }
 
 // ---------------------------------------------------------------------------
+
+/** Facilities on land can be driven to; everything else is shown as a place (satellite view in Apple Maps). */
+const DRIVABLE = new Set(['onshore', 'landfall']);
+
+function OpenInMaps({ p, geometry }: { p: BaseProps; geometry?: GeoJSON.Geometry }) {
+  const point = representativePoint(geometry);
+  if (!point) return null;
+  const directions = p.kind === 'facility' && DRIVABLE.has(String(p.category));
+  const links = mapAppLinks(point, p.name, directions);
+  return (
+    <div className="open-in">
+      <span className="muted small">{directions ? 'Directions' : 'Open in'}</span>
+      <a className="btn small" href={links.google} target="_blank" rel="noreferrer">Google Maps ↗</a>
+      <a className="btn small" href={links.apple} target="_blank" rel="noreferrer">Apple Maps ↗</a>
+    </div>
+  );
+}
 
 function FieldBody({ p, region, index, onPick, onPickCompany }: { p: BaseProps; region: string; index: Props['index']; onPick: Props['onPick']; onPickCompany: Props['onPickCompany'] }) {
   const [d, setD] = useState<FieldDetail | null>(null);

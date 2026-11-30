@@ -277,3 +277,42 @@ export function formatKm(km: number) {
   if (km < 10) return `${km.toFixed(1)} km`;
   return `${Math.round(km)} km`;
 }
+
+// --- links to navigation apps -------------------------------------------------
+
+/** A point to hand to a maps app: the point itself, a line's middle vertex, or a polygon's vertex centroid. */
+export function representativePoint(g: GeoJSON.Geometry | null | undefined): [number, number] | null {
+  if (!g) return null;
+  const avg = (cs: number[][]): [number, number] => {
+    let x = 0, y = 0;
+    for (const c of cs) { x += c[0]; y += c[1]; }
+    return [x / cs.length, y / cs.length];
+  };
+  switch (g.type) {
+    case 'Point': return [g.coordinates[0], g.coordinates[1]];
+    case 'MultiPoint': return g.coordinates.length ? avg(g.coordinates) : null;
+    case 'LineString': { const c = g.coordinates[Math.floor(g.coordinates.length / 2)]; return c ? [c[0], c[1]] : null; }
+    case 'MultiLineString': return representativePoint({ type: 'LineString', coordinates: [...g.coordinates].sort((a, b) => b.length - a.length)[0] ?? [] });
+    case 'Polygon': return g.coordinates[0]?.length ? avg(g.coordinates[0].slice(0, -1)) : null;
+    case 'MultiPolygon': {
+      const biggest = [...g.coordinates].sort((a, b) => (b[0]?.length ?? 0) - (a[0]?.length ?? 0))[0];
+      return biggest ? representativePoint({ type: 'Polygon', coordinates: biggest }) : null;
+    }
+    case 'GeometryCollection': return representativePoint(g.geometries[0]);
+  }
+}
+
+/** Google Maps / Apple Maps links – with driving directions for things you can actually drive to. */
+export function mapAppLinks(point: [number, number], name: string, directions: boolean) {
+  const ll = `${point[1].toFixed(5)},${point[0].toFixed(5)}`;
+  const q = encodeURIComponent(name);
+  return directions
+    ? {
+        google: `https://www.google.com/maps/dir/?api=1&destination=${ll}`,
+        apple: `https://maps.apple.com/?daddr=${ll}&q=${q}`,
+      }
+    : {
+        google: `https://www.google.com/maps/search/?api=1&query=${ll}`,
+        apple: `https://maps.apple.com/?ll=${ll}&q=${q}&t=k`,
+      };
+}

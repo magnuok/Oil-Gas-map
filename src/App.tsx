@@ -11,7 +11,9 @@ import Search from './components/Search';
 import DataAdmin from './components/DataAdmin';
 import Logo from './components/Logo';
 import Nearby from './components/Nearby';
-import { findNearby, useGeolocation, type NearbyItem } from './lib/nearby';
+import { compass as compassPoint, findNearby, formatKm, useGeolocation, type NearbyItem } from './lib/nearby';
+import { useCompass } from './lib/compass';
+import { requestNotifications, useProximityAlerts } from './lib/proximity';
 import { CompanyDetail, CompanyList } from './components/Companies';
 import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
 import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
@@ -365,6 +367,16 @@ export default function App() {
 
   // --- Near me ------------------------------------------------------------------
   const geo = useGeolocation();
+  const compass = useCompass();
+  const [alertKm, setAlertKmState] = useState(() => {
+    try { return Number(localStorage.getItem('ogm.alertKm')) || 0; } catch { return 0; }
+  });
+  const setAlertKm = useCallback((km: number) => {
+    setAlertKmState(km);
+    try { localStorage.setItem('ogm.alertKm', String(km)); } catch { /* ignore */ }
+    if (km > 0) void requestNotifications();
+  }, []);
+  const proximity = useProximityAlerts(geo.status === 'off' ? null : geo.location, alertKm, dataVersion);
   const toggleImagery = useCallback(() => setLayers((l) => ({ ...l, imagery: l.imagery === 'satellite' ? 'map' : 'satellite' })), []);
   /** fly to the first fix after the user asked for their location */
   const centerOnFix = useRef(false);
@@ -523,6 +535,7 @@ export default function App() {
         locateStatus={geo.status}
         onLocate={onLocate}
         onToggleImagery={toggleImagery}
+        heading={geo.location ? compass.heading : null}
         nearbyCircle={tab === 'nearby' && geo.location ? { lon: geo.location.lon, lat: geo.location.lat, km: nearbyRadius } : null}
       />
 
@@ -607,6 +620,9 @@ export default function App() {
               dataVersion={dataVersion}
               radius={nearbyRadius}
               onRadius={setNearbyRadius}
+              compass={compass}
+              alertKm={alertKm}
+              onAlertKm={setAlertKm}
             />
           ) : tab === 'data' ? (
             <DataAdmin onRefreshed={onDataRefreshed} />
@@ -666,6 +682,32 @@ export default function App() {
           <b>World energy</b>{' '}
           <span className="chip-more">{layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}</span>
           <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
+        </div>
+      )}
+
+      {proximity.alert && (
+        <div className={`proximity-toast${proximity.alert.initial ? ' initial' : ''}`} role="status" key={proximity.alert.key}>
+          <div className="proximity-text">
+            {proximity.alert.initial ? (
+              <>
+                <b>Alerts on</b> · {proximity.alert.more + 1} field{proximity.alert.more ? 's' : ''}/platform{proximity.alert.more ? 's' : ''} already within {alertKm} km – you'll be told about new ones.
+              </>
+            ) : (
+              <>
+                {proximity.alert.item.inside ? 'You are above ' : 'Approaching '}
+                <b>{proximity.alert.item.name}</b>
+                {!proximity.alert.item.inside && ` · ${formatKm(proximity.alert.item.km)} ${proximity.alert.item.bearing != null ? compassPoint(proximity.alert.item.bearing) : ''}`}
+                <div className="muted small">
+                  {proximity.alert.item.detail}
+                  {proximity.alert.more ? ` · +${proximity.alert.more} more` : ''}
+                </div>
+              </>
+            )}
+          </div>
+          {!proximity.alert.initial && (
+            <button className="btn small primary" onClick={() => { pickNearby(proximity.alert!.item); proximity.dismiss(); }}>Show</button>
+          )}
+          <button className="proximity-close" onClick={proximity.dismiss} aria-label="Dismiss">✕</button>
         </div>
       )}
 
