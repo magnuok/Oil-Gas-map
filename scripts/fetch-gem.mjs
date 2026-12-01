@@ -34,10 +34,11 @@ import {
 } from './lib.mjs';
 import { zipEntries } from './xlsx.mjs';
 import { GEM_REGIONS } from './gem-regions.mjs';
+import { nationalCountryNames } from './sources.mjs';
 
 export { GEM_REGIONS };
-/** Countries covered by a national regulator snapshot instead of GEM. */
-const NATIONAL_SOURCE_COUNTRIES = new Set(['Norway', 'United Kingdom']);
+/** Countries covered by an enabled national regulator source (scripts/sources.mjs) instead of GEM. */
+const NATIONAL_SOURCE_COUNTRIES = new Set(nationalCountryNames());
 
 const URLS = {
   gogetAreas: 'https://raw.githubusercontent.com/GlobalEnergyMonitor/goit-ggit-interim-maps/main/trackers/ggit-goget/goget_areas_latest.geojson',
@@ -183,15 +184,23 @@ const PIPE_PHASE = (s = '') => {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * Country tests for a region. `exclude` = countries owned by a national source: a unit shared with
+ * one of them (e.g. a cross-border field) belongs to that snapshot.
+ */
+function matchers(REGION, exclude = NATIONAL_SOURCE_COUNTRIES) {
+  const countryNames = Object.keys(REGION.countries);
+  const inRegion = (...vals) => vals.some((v) => splitCountries(v).some((c) => countryNames.includes(c)));
+  const acceptedInRegion = (...vals) => inRegion(...vals) && !vals.some((v) => splitCountries(v).some((c) => exclude.has(c)));
+  const regionCountry = (...vals) => vals.flatMap(splitCountries).find((c) => countryNames.includes(c)) ?? null;
+  return { countryNames, acceptedInRegion, regionCountry };
+}
+
 async function buildRegion(regionId) {
   const REGION = { id: regionId, ...GEM_REGIONS[regionId] };
   const OUT = dataDir(REGION.id);
   const write = writer(OUT);
-  const countryNames = Object.keys(REGION.countries);
-  const inRegion = (...vals) => vals.some((v) => splitCountries(v).some((c) => countryNames.includes(c)));
-  // a unit shared with a national-source country (e.g. a cross-border field) belongs to that snapshot
-  const acceptedInRegion = (...vals) => inRegion(...vals) && !vals.some((v) => splitCountries(v).some((c) => NATIONAL_SOURCE_COUNTRIES.has(c)));
-  const regionCountry = (...vals) => vals.flatMap(splitCountries).find((c) => countryNames.includes(c)) ?? null;
+  const { countryNames, acceptedInRegion, regionCountry } = matchers(REGION);
   const fieldGeometry = (g) => (REGION.simplify ? simplifyFieldGeometry(g) : g);
   log(`=== ${REGION.id}: ${REGION.name} (${countryNames.length} countries)`);
 
@@ -290,7 +299,19 @@ async function buildRegion(regionId) {
   await write('discoveries.geojson', fc([]));
   await write('fieldpoints.geojson', fieldPoints(fieldFeatures));
 
-  // ---- Pipelines (GOIT + GGIT) ---------------------------------------------
+  const pplFeatures = await gemPipelines(REGION);
+  await write('pipelines.geojson', fc(pplFeatures));
+  const fclFeatures = await gemPlatforms(REGION, fieldFeatures);
+  await write('facilities.geojson', fc(fclFeatures));
+  await finishRegion(REGION, write, { fieldFeatures, fieldInfo, refYears, pplFeatures, fclFeatures });
+}
+
+/**
+ * GEM oil (GOIT) and gas (GGIT) pipelines touching a region. Exported for national sources that
+ * have no pipeline data of their own (fetch-anp.mjs) – they pass `exclude` without their own country.
+ */
+export async function gemPipelines(REGION, { exclude = NATIONAL_SOURCE_COUNTRIES } = {}) {
+  const { acceptedInRegion, regionCountry } = matchers(REGION, exclude);
   const pplFeatures = [];
   const seenPipe = new Map();
   for (const [name, url] of [['goit_map_latest.geojson', URLS.goit], ['ggit_map_latest.geojson', URLS.ggit]]) {
@@ -333,9 +354,12 @@ async function buildRegion(regionId) {
     log(`${name}: Fuel=${[...vocab.Fuel]} Status=${[...vocab.Status]}`);
   }
   log(`pipelines: ${pplFeatures.length}`);
-  await write('pipelines.geojson', fc(pplFeatures));
+  return pplFeatures;
+}
 
-  // ---- Facilities (OOGPs offshore platforms) -------------------------------
+/** OOGPs satellite-detected offshore platforms in a region, linked to the nearest field. */
+export async function gemPlatforms(REGION, fieldFeatures) {
+  const countryNames = Object.keys(REGION.countries);
   const zip = readFileSync(await download('OOGPs_v1.0.0.zip', URLS.oogps));
   const gpkgPath = path.join(CACHE, 'OOGPs_2023.gpkg');
   if (!existsSync(gpkgPath)) writeFileSync(gpkgPath, unzip(zip, /2023.*\.gpkg$/));
@@ -382,7 +406,10 @@ async function buildRegion(regionId) {
     });
   });
   log(`facilities: ${fclFeatures.length} platforms (${fclFeatures.filter((f) => f.properties.belongsTo).length} linked to a field)`);
-  await write('facilities.geojson', fc(fclFeatures));
+  return fclFeatures;
+}
+
+async function finishRegion(REGION, write, { fieldFeatures, fieldInfo, refYears, pplFeatures, fclFeatures }) {
 
   // not available from these sources
   await write('wellbores.geojson', fc([]));
@@ -438,7 +465,7 @@ async function buildRegion(regionId) {
     perCountry,
   });
 
-  log('done →', OUT);
+  log(`done → ${REGION.id}`);
 }
 
 /** Warn about GEM countries that no region claims – they would silently be missing from the map. */

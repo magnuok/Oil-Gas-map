@@ -80,35 +80,35 @@ export const GEM_REGIONS = {
   },
 };
 
-/** Regions with a national source of their own (not built from GEM). */
-export const NATIONAL_REGIONS = { no: { name: 'Norway', countries: { Norway: 'NO' } }, uk: { name: 'United Kingdom', countries: { 'United Kingdom': 'UK' } } };
-
 /** Spellings used by other datasets (OGIM, EIA, …) that differ from GEM's. Keys are normalised (see norm). */
 const COUNTRY_ALIASES = {
   'UNITED STATES OF AMERICA': 'United States', USA: 'United States', 'RUSSIAN FEDERATION': 'Russia', 'BRUNEI DARUSSALAM': 'Brunei',
-  CONGO: 'Republic of the Congo', 'REPUBLIC OF CONGO': 'Republic of the Congo', 'COTE D\'IVOIRE': "Côte d'Ivoire", 'IVORY COAST': "Côte d'Ivoire",
+  CONGO: 'Republic of the Congo', 'REPUBLIC OF CONGO': 'Republic of the Congo', "COTE D'IVOIRE": "Côte d'Ivoire", 'IVORY COAST': "Côte d'Ivoire",
   "DEMOCRATIC PEOPLE'S REPUBLIC OF KOREA": 'North Korea', 'REPUBLIC OF KOREA': 'South Korea', 'KOREA, SOUTH': 'South Korea',
   'IRAN, ISLAMIC REPUBLIC OF': 'Iran', 'SYRIAN ARAB REPUBLIC': 'Syria', 'VIET NAM': 'Vietnam', 'LAO PDR': 'Laos', UK: 'United Kingdom',
   'GREAT BRITAIN': 'United Kingdom', 'VENEZUELA, BOLIVARIAN REPUBLIC OF': 'Venezuela', 'BOLIVIA, PLURINATIONAL STATE OF': 'Bolivia',
-  'TANZANIA, UNITED REPUBLIC OF': 'Tanzania', 'LIBYAN ARAB JAMAHIRIYA': 'Libya', 'MOLDOVA, REPUBLIC OF': 'Moldova', 'TURKIYE': 'Türkiye',
+  'TANZANIA, UNITED REPUBLIC OF': 'Tanzania', 'LIBYAN ARAB JAMAHIRIYA': 'Libya', 'MOLDOVA, REPUBLIC OF': 'Moldova', TURKIYE: 'Türkiye',
 };
 /** Territories GEM does not list, assigned to the nearest region by hand: name → [iso2, region] */
 const EXTRA_COUNTRIES = { GIBRALTAR: ['GI', 'eu'], 'US VIRGIN ISLANDS': ['VI', 'sa'], 'BRITISH VIRGIN ISLANDS': ['VG', 'sa'] };
 
-const norm = (s) => String(s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
-let lookup;
+const norm = (s) => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+const lookups = new WeakMap();
 /**
  * Region id and ISO 3166-1 alpha-2 code for a country name in any common spelling, e.g.
  * regionOfCountry('RUSSIAN FEDERATION') → { region: 'cis', iso: 'RU' }. Null when unknown.
+ * `national` ({ regionId: { countries: { name: iso } } }) takes precedence over the GEM regions –
+ * scripts/sources.mjs passes the national sources that are switched on (see regionOf there).
  */
-export function regionOfCountry(name) {
-  if (!lookup) {
-    lookup = new Map();
-    for (const [region, r] of Object.entries({ ...NATIONAL_REGIONS, ...GEM_REGIONS })) {
+export function regionOfCountry(name, national = {}) {
+  if (!lookups.has(national)) {
+    const lookup = new Map();
+    for (const [region, r] of Object.entries({ ...GEM_REGIONS, ...national })) {
       for (const [n, iso] of Object.entries(r.countries)) lookup.set(norm(n), { region, iso });
     }
-    for (const [alias, n] of Object.entries(COUNTRY_ALIASES)) lookup.set(norm(alias), lookup.get(norm(n)));
+    for (const [alias, n] of Object.entries(COUNTRY_ALIASES)) if (lookup.has(norm(n))) lookup.set(norm(alias), lookup.get(norm(n)));
     for (const [n, [iso, region]] of Object.entries(EXTRA_COUNTRIES)) lookup.set(norm(n), { region, iso });
+    lookups.set(national, lookup);
   }
-  return lookup.get(norm(name)) ?? null;
+  return lookups.get(national).get(norm(name)) ?? null;
 }

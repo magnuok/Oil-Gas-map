@@ -48,6 +48,11 @@ export interface FieldDetail {
   statusHistory: { status: string; from: string | null; to: string | null }[];
   investmentExpected: { millNok: number; fixYear: number } | null;
   production: ProductionSeries | null;
+  /** production units reporting for the field in the last 12 months (ANP) */
+  installations?: string[];
+  /** contract / licensing round (ANP) */
+  contract?: string | null;
+  round?: string | null;
 }
 
 export interface Summary {

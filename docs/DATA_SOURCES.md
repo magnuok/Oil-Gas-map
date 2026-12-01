@@ -93,6 +93,25 @@ Status legend: ✅ in use · 🟡 evaluated, planned · ⚪ candidate, not yet e
 | Script | `scripts/fetch-history.mjs` → `public/data/history.json`; `npm run fetch:history` (part of `fetch:world`). OWID CSVs and the EIA page are cached in `.cache/owid/` |
 | Not found | Open per-country series 1860–1899 other than the US (Etemad & Luciani's book covers 1800+ but the Shift Project release starts in 1900); field-level discovery years world-wide (GEM has ~6 %; Wikidata P575/P571 and Wikipedia's lists of oil fields are CC BY-SA candidates for a curated giant-fields layer) |
 
+### ✅ Brazil – ANP (Agência Nacional do Petróleo, Gás Natural e Biocombustíveis)
+| | |
+|---|---|
+| Production | *Produção de petróleo e gás natural por poço* – **monthly per well since 1941**, one CSV per period for offshore (`pm/producao-mar-*.csv`) and onshore (`pt/…/producao-terra-*-trim.csv`), ~130 files linked from <https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/fase-de-desenvolvimento-e-producao>. Oil, condensate (m³), associated + non-associated gas ("Mm³" = thousand m³), water, injection; field, basin, state and production unit (FPSO) per row |
+| Fields | `informacoes-sobre-campos/extracao-campo.csv` (register: operator, contract, round, status, start), `extracao-vertices.csv` (outline vertices, D:M:S), `extracao-campo-concessionarios.csv` (**licensees with shares** and operator flag) |
+| Not available | Platform/FPSO positions (units are placed on the field they produce most from, flagged as approximate), reserves per field, wellbores (a well shapefile exists: `shapefile-de-pocos.zip`) |
+| Quirks handled | Some files are Latin-1, some quote every whole line; overlapping periods are read once; renamed/unitised fields (Lula → Tupi, Baleia Azul/Franca → Jubarte) and "_ECO" surplus contracts (Búzios, Sépia, Itapu) are folded into the base field with licensee shares weighted by output |
+| Licence | ANP open data (attribution) |
+| Script | `scripts/fetch-anp.mjs` → `public/data/br/` (pipelines from GEM). Brazil is removed from the GEM `sa` region automatically while the source is enabled |
+| Update | Monthly, ~2-month lag. Files for the current and previous year are re-downloaded on every build |
+
+### ✅ Plants, terminals, platforms and gas flaring – OGIM v3.1 (supplementary layers)
+| | |
+|---|---|
+| Data | [OGIM v3.1](https://zenodo.org/records/24505991) (EDF / MethaneSAT, 2026-11, CC BY 4.0), a 3.8 GB GeoPackage. `scripts/remote-sqlite.mjs` reads only the needed tables with HTTP range requests (~20 MB, cached in `.cache/ogim/<record>/`); the newest version is resolved through the concept record 7466757 |
+| Layer `ogim` | Refineries (692), LNG terminals, gas processing plants (gathering *systems* left out), petroleum terminals, compressor stations (transmission, active only; shown from zoom 5) and offshore platforms → `extra/ogim/<region>.geojson`, merged into *Platforms & plants*. Duplicates within OGIM (same name < 5 km) and facilities a national snapshot already has are skipped; a named OGIM platform within 1 km of an unnamed OOGPs satellite detection replaces it (`supersedes`) – 1 500 platforms gained a name |
+| Layer `flaring` | `Natural_Gas_Flaring_Detections`: VIIRS Nightfire flare sites with **annual flared gas 2012–2025** (sum 2025: 166 bcm, cf. World Bank GGFR 167 bcm). Sites with < 0.5 million m³ in each of the last three years are dropped (10 700 of 27 000 kept) → `extra/flaring/<region>.geojson`, its own map layer *Gas flaring* |
+| Script | `scripts/fetch-ogim.mjs facilities|flaring` (registry ids `ogim`, `flaring`) |
+
 ### ✅ Photos – Wikimedia Commons (runtime)
 Searched from the browser when a field/facility is opened (`src/lib/images.ts`). Many NCS photos are
 from Norsk Oljemuseum (CC0) and Equinor/Statoil. Licence and author are shown per image.
@@ -103,7 +122,7 @@ can be used for curated images later.
 
 ## 2. Global infrastructure
 
-### 🟡 OGIM – Oil and Gas Infrastructure Mapping database (EDF / MethaneSAT)
+### ✅ OGIM – Oil and Gas Infrastructure Mapping database (EDF / MethaneSAT) – in use as layer sources, see section 1
 * Zenodo: <https://zenodo.org/records/13259749> (v2.5.1, 2024). **Newer versions exist:** v2.7 (2025-03),
   v3.0 (2026-09) and **v3.1 (2026-11-24, `OGIM_v3.1.gpkg`, 3.8 GB)** – use the latest.
 * Licence **CC BY 4.0**. Paper: Omara et al., ESSD 15, 3761 (2023), doi:10.5194/essd-15-3761-2023.
@@ -162,10 +181,10 @@ Production at field (or well) level is published by regulators. Priority order f
 | Denmark | Danish Energy Agency (Energistyrelsen) – monthly/annual production per field | monthly / field | yes (GEUS / DEA GIS) | open | 🟡 |
 | Netherlands | NLOG (TNO / Ministry of Economic Affairs) | monthly / field & well | yes | open | 🟡 |
 | Germany | LBEG (Niedersachsen) annual report | annual / field | partial | open | ⚪ |
-| USA – federal offshore (Gulf of America, Pacific) | BOEM / BSEE data center | monthly / lease & well | yes (platforms, pipelines, leases) | public domain | 🟡 |
+| USA – federal offshore (Gulf of America, Pacific) | BOEM / BSEE data center (`www.data.bsee.gov`, `www.data.boem.gov` – reachable from the build environment) | monthly / lease & well (OGOR-B since 1985) | yes (platform structures raw data, pipelines, leases) | public domain | 🟡 next |
 | USA – onshore | State agencies (Texas RRC, NM OCD, ND DMR, …), EIA aggregates | monthly / lease/well | varies | public | ⚪ |
 | Canada | Canada Energy Regulator, C-NLOPB (Newfoundland offshore), Alberta AER (ST-reports) | monthly | varies | open (varies) | ⚪ |
-| Brazil | ANP – Painel Dinâmico / dados abertos (production per well & field) | monthly / well | yes (blocks, fields) | open | 🟡 |
+| Brazil | ANP dados abertos (production per well, field outlines, concessionaires) | monthly / well | fields (vertices CSV), wells (shapefile) | open | ✅ |
 | Australia | NOPTA / NOPIMS (offshore), Geoscience Australia, state agencies | monthly/annual | yes | CC BY | ⚪ |
 | Mexico | CNH (Comisión Nacional de Hidrocarburos) – SIH | monthly / field | yes | open | ⚪ |
 | Argentina | Secretaría de Energía – Capítulo IV datasets | monthly / well | yes | open | ⚪ |

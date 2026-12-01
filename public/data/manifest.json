@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-01T17:17:25.751Z",
+ "generatedAt": "2026-12-01T17:37:50.110Z",
  "sources": {
   "no": {
    "id": "no",
@@ -46,6 +46,28 @@
    "builtAt": "2026-11-28T18:42:13.963Z",
    "durationS": null
   },
+  "br": {
+   "id": "br",
+   "label": "Brazil – ANP dados abertos",
+   "kind": "region",
+   "group": "national",
+   "staleAfterDays": 60,
+   "note": "Monthly production per well since 1941 (~90 CSV files, cached in .cache/anp). Rebuild the \"sa\" GEM region and the layers afterwards so Brazil is not shown twice.",
+   "fetchedAt": "2026-12-01T17:36:34.608Z",
+   "productionCutoff": "2026-09",
+   "counts": {
+    "fields": 433,
+    "producingFields": 275,
+    "discoveries": 0,
+    "facilities": 87,
+    "pipelines": 112,
+    "wellbores": 0
+   },
+   "bytes": 6312178,
+   "files": 443,
+   "builtAt": "2026-12-01T17:36:34.731Z",
+   "durationS": 70
+  },
   "me": {
    "id": "me",
    "label": "Middle East – Global Energy Monitor",
@@ -65,8 +87,8 @@
    },
    "bytes": 2880292,
    "files": 457,
-   "builtAt": "2026-11-28T20:18:45.363Z",
-   "durationS": null
+   "builtAt": "2026-12-01T17:37:43.593Z",
+   "durationS": 3
   },
   "eu": {
    "id": "eu",
@@ -207,20 +229,20 @@
    "group": "gem",
    "staleAfterDays": 180,
    "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
-   "fetchedAt": "2026-11-28T20:19:06.575Z",
+   "fetchedAt": "2026-12-01T17:31:42.493Z",
    "productionCutoff": "2026",
    "counts": {
-    "fields": 1420,
-    "producingFields": 1088,
+    "fields": 988,
+    "producingFields": 793,
     "discoveries": 0,
     "facilities": 0,
-    "pipelines": 373,
+    "pipelines": 261,
     "wellbores": 0
    },
-   "bytes": 5718445,
-   "files": 1430,
-   "builtAt": "2026-11-28T20:19:06.575Z",
-   "durationS": null
+   "bytes": 4471840,
+   "files": 998,
+   "builtAt": "2026-12-01T17:31:42.625Z",
+   "durationS": 4
   },
   "asia": {
    "id": "asia",
@@ -265,6 +287,86 @@
    "files": 522,
    "builtAt": "2026-11-28T20:19:09.448Z",
    "durationS": null
+  },
+  "ogim": {
+   "id": "ogim",
+   "label": "Plants, terminals & platforms – OGIM (EDF / MethaneSAT)",
+   "kind": "layer",
+   "group": "layers",
+   "staleAfterDays": 365,
+   "note": "Refineries, LNG, gas plants, terminals, compressor stations and named offshore platforms. Read straight from the 3.8 GB GeoPackage with range requests; tables are cached in .cache/ogim.",
+   "target": "facilities",
+   "licence": "CC BY 4.0",
+   "attribution": "OGIM v3.1, Environmental Defense Fund / MethaneSAT",
+   "url": "https://zenodo.org/records/24505991",
+   "fetchedAt": "2026-12-01T17:30:15.004Z",
+   "productionCutoff": null,
+   "counts": {
+    "facilities": 16733,
+    "refinery": 656,
+    "lng": 333,
+    "gasplant": 3553,
+    "terminal": 3545,
+    "fixed": 3005,
+    "ship": 64,
+    "compressor": 5526,
+    "floater": 51
+   },
+   "bytes": 6092931,
+   "files": 14,
+   "regions": [
+    "af",
+    "asia",
+    "au",
+    "br",
+    "ca",
+    "cis",
+    "eu",
+    "me",
+    "mx",
+    "no",
+    "sa",
+    "uk",
+    "us"
+   ],
+   "builtAt": "2026-12-01T17:30:15.014Z",
+   "durationS": 2
+  },
+  "flaring": {
+   "id": "flaring",
+   "label": "Gas flaring – VIIRS Nightfire via OGIM",
+   "kind": "layer",
+   "group": "layers",
+   "staleAfterDays": 365,
+   "note": "Annual flared gas per site 2012–2025.",
+   "target": "flares",
+   "licence": "CC BY 4.0",
+   "attribution": "VIIRS Nightfire flare volumes (Colorado School of Mines EOG), compiled in OGIM v3.1",
+   "url": "https://zenodo.org/records/24505991",
+   "fetchedAt": "2026-12-01T17:30:15.933Z",
+   "productionCutoff": null,
+   "counts": {
+    "sites": 10731
+   },
+   "bytes": 3739301,
+   "files": 14,
+   "regions": [
+    "af",
+    "asia",
+    "au",
+    "br",
+    "ca",
+    "cis",
+    "eu",
+    "me",
+    "mx",
+    "no",
+    "sa",
+    "uk",
+    "us"
+   ],
+   "builtAt": "2026-12-01T17:30:15.940Z",
+   "durationS": 1
   },
   "countries": {
    "id": "countries",
@@ -318,84 +420,6 @@
    "files": 1,
    "builtAt": "2026-11-28T21:08:11.077Z",
    "durationS": null
-  },
-  "ogim": {
-   "id": "ogim",
-   "label": "Plants, terminals & platforms – OGIM (EDF / MethaneSAT)",
-   "kind": "layer",
-   "group": "layers",
-   "staleAfterDays": 365,
-   "note": "Refineries, LNG, gas plants, terminals, compressor stations and named offshore platforms. Read straight from the 3.8 GB GeoPackage with range requests; tables are cached in .cache/ogim.",
-   "target": "facilities",
-   "licence": "CC BY 4.0",
-   "attribution": "OGIM v3.1, Environmental Defense Fund / MethaneSAT",
-   "url": "https://zenodo.org/records/24505991",
-   "fetchedAt": "2026-12-01T17:17:24.830Z",
-   "productionCutoff": null,
-   "counts": {
-    "facilities": 16733,
-    "refinery": 656,
-    "lng": 333,
-    "gasplant": 3553,
-    "terminal": 3545,
-    "fixed": 3005,
-    "ship": 64,
-    "compressor": 5526,
-    "floater": 51
-   },
-   "bytes": 6092877,
-   "files": 13,
-   "regions": [
-    "af",
-    "asia",
-    "au",
-    "ca",
-    "cis",
-    "eu",
-    "me",
-    "mx",
-    "no",
-    "sa",
-    "uk",
-    "us"
-   ],
-   "builtAt": "2026-12-01T17:17:24.836Z",
-   "durationS": 2
-  },
-  "flaring": {
-   "id": "flaring",
-   "label": "Gas flaring – VIIRS Nightfire via OGIM",
-   "kind": "layer",
-   "group": "layers",
-   "staleAfterDays": 365,
-   "note": "Annual flared gas per site 2012–2025.",
-   "target": "flares",
-   "licence": "CC BY 4.0",
-   "attribution": "VIIRS Nightfire flare volumes (Colorado School of Mines EOG), compiled in OGIM v3.1",
-   "url": "https://zenodo.org/records/24505991",
-   "fetchedAt": "2026-12-01T17:17:25.746Z",
-   "productionCutoff": null,
-   "counts": {
-    "sites": 10731
-   },
-   "bytes": 3739247,
-   "files": 13,
-   "regions": [
-    "af",
-    "asia",
-    "au",
-    "ca",
-    "cis",
-    "eu",
-    "me",
-    "mx",
-    "no",
-    "sa",
-    "uk",
-    "us"
-   ],
-   "builtAt": "2026-12-01T17:17:25.751Z",
-   "durationS": 1
   }
  }
 }

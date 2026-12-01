@@ -122,13 +122,17 @@ function FieldBody({ p, region, index, onPick, onPickCompany }: { p: BaseProps; 
         rows={[
           ['Operator', p.operator],
           ['Main area', p.area],
-          ['Basin', p.basin],
+          ['Basin', p.basin !== p.area ? p.basin : null],
+          ['State', p.state],
+          ['Location', p.environment],
           ['Country', p.countryName],
           ['Status at source', p.rawStatus && p.rawStatus !== p.status ? p.rawStatus : null],
           ['Discovered', p.discoveryYear ? `${p.discoveryYear}${p.discoveryWell ? ` (well ${p.discoveryWell})` : ''}` : null],
           ['Production start', p.startYear],
           ['Water depth', p.waterDepth ? `${fmt(p.waterDepth, 0)} m` : null],
           ['Supply base', p.supplyBase],
+          ['Production units', d?.installations?.length ? d.installations.join(', ') : null],
+          ['Contract', d?.contract ? `${d.contract}${d.round ? ` (${d.round})` : ''}` : null],
           ['Expected investment', d?.investmentExpected ? `${fmt(d.investmentExpected.millNok, 0)} MNOK (${d.investmentExpected.fixYear} value)` : null],
         ]}
       />

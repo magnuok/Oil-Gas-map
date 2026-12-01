@@ -1,18 +1,19 @@
 {
  "id": "ogim",
- "fetchedAt": "2026-12-01T17:17:24.830Z",
+ "fetchedAt": "2026-12-01T17:30:15.004Z",
  "source": "OGIM v3.1 (Zenodo record 24505991)",
  "regions": {
   "af": 578,
   "asia": 420,
   "au": 90,
+  "br": 228,
   "ca": 5543,
   "cis": 512,
   "eu": 623,
   "me": 567,
   "mx": 755,
   "no": 4,
-  "sa": 1326,
+  "sa": 1098,
   "uk": 16,
   "us": 6299
  },

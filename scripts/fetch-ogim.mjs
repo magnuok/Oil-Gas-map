@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { openRemoteSqlite } from './remote-sqlite.mjs';
-import { regionOfCountry } from './gem-regions.mjs';
+import { regionOf } from './sources.mjs';
 import { dataDir, distKm, makeLog, round, runIfMain, titleCase, writer } from './lib.mjs';
 
 const log = makeLog('ogim');
@@ -120,7 +120,8 @@ const FACILITY_TABLES = {
     capacity: () => null,
   },
 };
-/** Offshore platforms in these regions come from the national regulator – OGIM copies them. */
+/** Offshore platforms in these regions come from the national regulator – OGIM copies them. Brazil's
+ * ANP data has no platform positions, so OGIM's are kept there. */
 const NATIONAL_PLATFORMS = new Set(['no', 'uk']);
 /** How close (km) an existing facility must be to count as the same installation. */
 const SAME_KM = { offshore: 1.0, onshore: 2.0 };
@@ -154,7 +155,7 @@ async function baseIndex(region) {
 function byRegion(rows, unknown) {
   const out = new Map();
   for (const r of rows) {
-    const reg = regionOfCountry(r.COUNTRY);
+    const reg = regionOf(r.COUNTRY);
     if (!reg) { unknown.set(r.COUNTRY, (unknown.get(r.COUNTRY) ?? 0) + 1); continue; }
     if (!Number.isFinite(r.LONGITUDE) || !Number.isFinite(r.LATITUDE)) continue;
     out.set(reg.region, [...(out.get(reg.region) ?? []), { ...r, iso: reg.iso }]);

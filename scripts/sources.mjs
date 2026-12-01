@@ -17,7 +17,7 @@
  * Used by scripts/build.mjs (CLI), scripts/data-admin-plugin.mjs (the in-app "Data" tab) and
  * mirrored by the types in src/types.ts (DataSource / ManifestEntry).
  */
-import { GEM_REGIONS } from './gem-regions.mjs';
+import { GEM_REGIONS, regionOfCountry } from './gem-regions.mjs';
 
 /**
  * @typedef {object} Source
@@ -34,6 +34,8 @@ import { GEM_REGIONS } from './gem-regions.mjs';
  * @property {string} [licence]     layer sources: shown with every feature from the source
  * @property {string} [attribution] layer sources: credit line for the map attribution
  * @property {string} [url]         layer sources: where the data comes from
+ * @property {Record<string,string>} [countries]  national region sources: the countries they cover (GEM-style name → ISO code);
+ *                                  GEM regions and layer sources leave these countries to the national source
  * @property {string} [note]
  */
 
@@ -42,13 +44,18 @@ const ALL = [
   // ---- national regulators ----------------------------------------------------------
   {
     id: 'no', label: 'Norway – Sodir FactPages/FactMaps', kind: 'region', group: 'national',
-    script: './fetch-sodir.mjs', outputs: ['no'], staleAfterDays: 45,
+    script: './fetch-sodir.mjs', outputs: ['no'], staleAfterDays: 45, countries: { Norway: 'NO' },
     note: 'Monthly production is published around the 20th of the following month.',
   },
   {
     id: 'uk', label: 'United Kingdom – NSTA Open Data + PPRS', kind: 'region', group: 'national',
-    script: './fetch-nsta.mjs', outputs: ['uk'], staleAfterDays: 45,
+    script: './fetch-nsta.mjs', outputs: ['uk'], staleAfterDays: 45, countries: { 'United Kingdom': 'UK' },
     note: 'Downloads ~136k PPRS production rows; takes a few minutes.',
+  },
+  {
+    id: 'br', label: 'Brazil – ANP dados abertos', kind: 'region', group: 'national',
+    script: './fetch-anp.mjs', outputs: ['br'], staleAfterDays: 60, countries: { Brazil: 'BR' },
+    note: 'Monthly production per well since 1941 (~90 CSV files, cached in .cache/anp). Rebuild the "sa" GEM region and the layers afterwards so Brazil is not shown twice.',
   },
 
   // ---- Global Energy Monitor regions ----------------------------------------------------
@@ -106,6 +113,16 @@ export const GROUPS = {
   world: ids((s) => s.group === 'world'),
   all: Object.keys(SOURCES),
 };
+
+/** Enabled national region sources: { regionId: { countries } } – GEM regions and layers skip these countries. */
+export const nationalRegions = () =>
+  Object.fromEntries(Object.values(SOURCES).filter((s) => s.kind === 'region' && s.countries && s.group === 'national').map((s) => [s.id, { name: s.label, countries: s.countries }]));
+/** GEM-style names of the countries covered by an enabled national source (optionally except one region). */
+export const nationalCountryNames = (except) =>
+  Object.entries(nationalRegions()).filter(([id]) => id !== except).flatMap(([, r]) => Object.keys(r.countries));
+const NATIONAL = nationalRegions();
+/** Region + ISO code for a country name, honouring the national sources that are switched on. */
+export const regionOf = (name) => regionOfCountry(name, NATIONAL);
 
 /** Expand ids/group names into an ordered, de-duplicated list of source ids (build order = registry order). */
 export function expandSelection(args) {

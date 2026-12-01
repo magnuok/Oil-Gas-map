@@ -2,7 +2,7 @@
 
 **The world's oil & gas, on one map.** Crude Atlas is an interactive atlas of oil & gas fields,
 infrastructure, companies, production and trade. It covers the **Norwegian Continental Shelf**
-(Sodir), the **UK Continental Shelf** (NSTA) and – via Global Energy Monitor – the rest of the world
+(Sodir), the **UK Continental Shelf** (NSTA), **Brazil** (ANP) and – via Global Energy Monitor – the rest of the world
 split into regions (Rest of Europe, Middle East, Russia & Caspian, Africa, Canada, United States,
 Mexico, South & Central America, Asia, Australia & Oceania). Regions are grouped by continent in the
 picker; select one, a whole continent, or any mix to compare them on one map.
@@ -11,6 +11,10 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 * Vector map (MapLibre GL) in a **Paper** (default) or **Ink** theme, with toggleable layers: fields, **production bubbles**
   (area ∝ output), discoveries, platforms & plants (icons by type, gold ring = processing),
   subsea templates, pipelines (by medium & diameter), wellbores, production licences, quadrant grid.
+* **Supplementary data sources** merged into every region they cover and switchable under
+  *Layers → Data sources*: OGIM refineries, LNG terminals, gas plants, petroleum terminals, compressor
+  stations and named offshore platforms (replacing unnamed satellite detections), and a **gas flaring**
+  layer (VIIRS, annual flared volume per site 2012–2025).
 * Click anything → fact box: status, operator, licensees, reserves, description, photos
   (Wikimedia Commons) and monthly/yearly **production charts** (kboe/d or MSm³).
 * **Companies** tab: who produces? Treemap + ranking by equity production, operated production or
@@ -44,8 +48,10 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 |---|---|---|---|
 | Norway (`no`) | Sodir FactPages/FactMaps, NLOD 2.0 | monthly per field since 1971, reserves | fields, discoveries, facilities, pipelines, wellbores, licences |
 | United Kingdom (`uk`) | NSTA Open Data + PPRS, OGL v3 | monthly per field since 1975 | fields (with equity), platforms/FPSOs/terminals, subsea, pipelines, wellbores, licences |
+| Brazil (`br`) | ANP dados abertos (production per well, field register, outlines, concessionaires) | monthly per field since 1941 | fields with licensee shares, production units (FPSOs, approximate position), GEM pipelines |
 | GEM regions: Rest of Europe (`eu`), Middle East (`me`), Russia & Caspian (`cis`), Africa (`af`), Canada (`ca`), United States (`us`), Mexico (`mx`), South & Central America (`sa`), Asia (`asia`), Australia & Oceania (`au`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs platforms, CC BY 4.0 | one annual estimate per field (GEM) | field outlines, oil & gas pipelines, satellite-detected platforms. Country lists live in `scripts/gem-regions.mjs` |
 | Country comparison / choropleth | Energy Institute / U.S. EIA via Our World in Data, CC BY 4.0 | annual oil & gas production and consumption, TWh | Natural Earth 1:110m outlines (public domain) |
+| Supplementary layers (all regions) | OGIM v3.1 (EDF / MethaneSAT), CC BY 4.0 – incl. VIIRS Nightfire flare volumes | annual flared gas per site | refineries, LNG, gas plants, terminals, compressor stations, named offshore platforms, flare sites |
 | Trade flows | Energy Institute Statistical Review of World Energy (reproduced with attribution) | oil inter-area movements (crude, products; Mt/yr), gas trade by pipeline and LNG (bcm/yr) | – |
 | History timeline | Our World in Data (Etemad & Luciani 1900–1979 via The Shift Project, Energy Institute, U.S. EIA), CC BY 4.0; U.S. EIA 1859–1899 (public domain) | annual oil & gas production per country 1859–today incl. USSR/Czechoslovakia/Yugoslavia, TWh | storyline events curated in `src/config/historyEvents.ts` |
 
@@ -69,10 +75,11 @@ Under the hood the tab calls `scripts/build.mjs` through a small Vite plugin (`s
 dev/preview servers only – a static build has no such endpoint and the tab then only shows the status).
 The same thing from the command line:
 ```bash
-npm run data:build no            # one source: no uk me eu cis af ca us mx sa asia au countries trade history
-npm run data:build national      # groups: national (no uk), gem (all GEM regions), world (countries trade history), all
+npm run data:build no            # one source: no uk br me eu cis af ca us mx sa asia au ogim flaring countries trade history
+npm run data:build national      # groups: national (no uk br), gem (all GEM regions), layers (ogim flaring), world, all
 npm run data:build uk -- --force # accept a snapshot that fails the sanity checks (see below)
 npm run data:index               # rebuild public/data/manifest.json from the snapshots on disk
+npm run data:remove ogim         # delete a source's published files + manifest entry (after enabled: false)
 npm run fetch:no                 # the old fetch:* names still work and route through build.mjs
 ```
 How a refresh works (`scripts/build.mjs`):
@@ -82,6 +89,23 @@ How a refresh works (`scripts/build.mjs`):
 3. the finished snapshot is moved into `public/data/` with a few renames, so the app never sees a half-written
    snapshot and a failed or cancelled build changes nothing;
 4. `public/data/manifest.json` records what was fetched when, counts, size and the last error per source.
+
+### Adding or removing a data source
+Everything is driven by the registry in `scripts/sources.mjs`; the app reads which sources exist from
+`manifest.json`, so it needs no change for a new layer source.
+* **Supplementary layer** (adds features to existing map layers in every region it covers – plants,
+  platforms, flares …): write `scripts/fetch-<name>.mjs` with `build()` that writes
+  `extra/<id>/<region>.geojson` + `extra/<id>/index.json` (see `fetch-ogim.mjs`), add an entry with
+  `kind: 'layer'`, `target` (map source, e.g. `facilities`) and licence/attribution, then
+  `npm run data:build <id>`. A feature may list `supersedes: [ids]` to hide a less detailed one.
+* **National region** (replaces GEM for a country): add an entry with `kind: 'region'`, `group: 'national'`
+  and `countries`; the GEM regions and the layer sources then leave those countries to it (rebuild the
+  affected GEM region with `--force`, its counts drop on purpose), and add the region to `src/config/regions.ts`.
+  `fetch-gem.mjs` exports `gemPipelines()` / `gemPlatforms()` for national sources without their own
+  pipeline or platform data.
+* **Remove**: set `enabled: false` on the entry (it disappears from builds, the Data tab and the map; a
+  national region's countries go back to GEM) and run `npm run data:remove <id>`. Users can also switch
+  layer sources off on the map.
 
 Sodir and NSTA publish monthly production about three weeks after month end, so refreshing them monthly is
 plenty; the GEM feeds and the OWID / Energy Institute series change a few times a year.
@@ -95,7 +119,10 @@ done locally and committed.
 ## Structure
 ```
 scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Data tab)
-scripts/sources.mjs       registry of refreshable sources (ids, groups, outputs, expected update interval)
+scripts/sources.mjs       registry of all data sources – add/remove/enable here (kinds: region, layer, global)
+scripts/remote-sqlite.mjs read tables of a remote SQLite/GeoPackage with HTTP range requests (OGIM, 3.8 GB)
+scripts/fetch-ogim.mjs    OGIM → supplementary layers extra/ogim (plants, terminals, platforms) and extra/flaring
+scripts/fetch-anp.mjs     ANP (Brazil) → region snapshot br
 scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for the Data tab
 scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation, DATA_OUT
 scripts/xlsx.mjs          dependency-free .xlsx reader (zip + sheet XML) for the Energy Institute workbook
@@ -106,6 +133,7 @@ scripts/gem-regions.mjs   country lists of the GEM regions (ids match src/config
 scripts/fetch-countries.mjs OWID/Energy Institute/EIA → annual country production & consumption
 scripts/fetch-trade.mjs   Natural Earth outlines + Energy Institute trade matrices → countries.geojson, trade.json
 scripts/fetch-history.mjs OWID (Etemad & Luciani, EI, EIA) + EIA 1859–1899 → history.json (annual production per country)
+public/data/extra/<id>/   supplementary layer per source: <region>.geojson + index.json
 public/data/<region>/     committed data snapshot per region; countries.json, countries.geojson,
                           trade.json, history.json are global; manifest.json describes all of them
 src/config/regions.ts     region registry with continent groups (add DK, NL, US-GoM … here)
@@ -121,6 +149,10 @@ docs/BRAND.md             brand guide: mark, colours (Paper / Ink), typography, 
 * Norway: © Norwegian Offshore Directorate (Sodir), [NLOD 2.0](https://data.norge.no/nlod/en/2.0).
 * United Kingdom: contains information provided by the North Sea Transition Authority,
   [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+* Brazil: [ANP dados abertos](https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos) (Agência Nacional do
+  Petróleo, Gás Natural e Biocombustíveis), open data with attribution.
+* Plants, terminals, platforms and gas flaring: [OGIM v3.1](https://zenodo.org/records/24505991), Environmental
+  Defense Fund / MethaneSAT, CC BY 4.0 (flare volumes: VIIRS Nightfire, Colorado School of Mines EOG).
 * GEM regions: © [Global Energy Monitor](https://globalenergymonitor.org/) (GOGET, GOIT, GGIT) and the
   [OOGPs](https://doi.org/10.5281/zenodo.18350974) platform dataset, CC BY 4.0.
 * Country production & consumption: [Our World in Data](https://ourworldindata.org/fossil-fuels) (CC BY 4.0),
