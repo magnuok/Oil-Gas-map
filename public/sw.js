@@ -15,6 +15,9 @@ const DATA_CACHE = 'atlas-data-v1';
 const MAX_TILE_ENTRIES = 1500;
 const MAX_DATA_ENTRIES = 400;
 
+/** Origin of the data host (Cloudflare R2) when it is not the app's own – passed as ?data= on registration. */
+const DATA_ORIGIN = new URL(self.location.href).searchParams.get('data');
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -28,10 +31,11 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || !url.pathname.includes('/data/')) return;
+  const own = url.origin === self.location.origin && url.pathname.includes('/data/');
+  if (!own && url.origin !== DATA_ORIGIN) return;
   if (url.pathname.endsWith('.pmtiles') && url.searchParams.has('v')) e.respondWith(rangeCached(req, url));
   else if (url.pathname.includes('/tiles/lookup/') && url.searchParams.has('v')) e.respondWith(cacheFirst(req, DATA_CACHE));
-  else if (/\/data\/.+\.json$/.test(url.pathname) && !/manifest\.json|tiles\/index\.json/.test(url.pathname)) e.respondWith(staleWhileRevalidate(req));
+  else if (/\.json$/.test(url.pathname) && !/manifest\.json|tiles\/index\.json|current\.json/.test(url.pathname)) e.respondWith(staleWhileRevalidate(req));
 });
 
 let currentVersion = null;

@@ -24,12 +24,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # vector tiles + lookup files from the committed snapshots (build output, not in git)
-      - run: npm run data:tiles
+      # Without a data bucket the committed snapshots ship with the app: build their vector tiles.
+      # With the repository variable DATA_URL (Cloudflare R2, see docs/DEPLOY.md) the app reads its
+      # data from there and dist/ holds only the app.
+      - if: vars.DATA_URL == ''
+        run: npm run data:tiles
       # The site is served from https://<owner>.github.io/<repo>/, so assets and data need that prefix
       - run: npm run build
         env:
           BASE: /${{ github.event.repository.name }}/
+          VITE_DATA_URL: ${{ vars.DATA_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

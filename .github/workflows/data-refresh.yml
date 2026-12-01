@@ -1,0 +1,56 @@
+name: Refresh data
+
+# Fetches every source again, builds the vector tiles and publishes a new data version to
+# Cloudflare R2 (scripts/r2.mjs). Nothing is committed: the bucket holds the published versions
+# and the latest accepted snapshots. Setup: docs/DEPLOY.md.
+on:
+  schedule:
+    - cron: '17 4 3 * *' # 04:17 UTC on the 3rd of every month (Sodir/NSTA/ANP have published the month before last)
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: 'Sources or groups to rebuild (see scripts/sources.mjs), e.g. "all", "national", "br ogim"'
+        default: all
+      force:
+        description: 'Accept snapshots that fail the sanity checks'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # raw downloads (GEM feeds, OGIM tables, ANP CSVs …) – saves time when runs are close together
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: data-cache-${{ github.run_id }}
+          restore-keys: data-cache-
+      # start from what is live, so the sanity checks compare against it and failed sources keep it
+      - run: node scripts/r2.mjs pull
+      - name: Build sources
+        run: |
+          node scripts/build.mjs ${{ inputs.sources || 'all' }} --no-tiles ${{ inputs.force && '--force' || '' }} \
+            || echo "::warning::Some sources failed or were rejected – they keep their previous snapshot (see the log)"
+      - run: npm run data:tiles
+      - run: node scripts/r2.mjs publish
+      - run: node scripts/r2.mjs prune --keep 3

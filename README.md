@@ -82,6 +82,10 @@ A service worker (`public/sw.js`, production builds only) keeps tile ranges and 
 already fetched, capped at 1 500 tile ranges + 400 files, oldest first; nothing is downloaded ahead of time.
 A new data build has a new version, so cached tiles are never mixed with newer data and old ones are dropped.
 
+**Published data lives in Cloudflare R2** (see [docs/DEPLOY.md](docs/DEPLOY.md)): a monthly GitHub Action
+rebuilds every source, the tiles and uploads a new version folder; an app built with `VITE_DATA_URL` reads
+`current.json` from the bucket and ships without data (~2 MB). Without `VITE_DATA_URL` the app uses `public/data`.
+
 The tiles are build output (`.gitignore`): the deploy workflow runs `npm run data:tiles`, and `build.mjs`
 rebuilds them after every successful source refresh (`--no-tiles` to skip). The writer is pure JavaScript
 (`geojson-vt` + `vt-pbf` + `scripts/pmtiles-writer.mjs`), so it runs on Windows, macOS, Linux and CI alike.
@@ -106,6 +110,8 @@ npm run data:build uk -- --force # accept a snapshot that fails the sanity check
 npm run data:index               # rebuild public/data/manifest.json from the snapshots on disk
 npm run data:remove ogim         # delete a source's published files + manifest entry (after enabled: false)
 npm run data:tiles               # rebuild the vector tiles + lookups from what is in public/data
+npm run data:publish             # upload a new data version to Cloudflare R2 (R2_* variables, docs/DEPLOY.md)
+npm run data:pull                # download the live snapshots from R2 into public/data
 npm run fetch:no                 # the old fetch:* names still work and route through build.mjs
 ```
 How a refresh works (`scripts/build.mjs`):
@@ -148,6 +154,9 @@ scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic s
 scripts/sources.mjs       registry of all data sources – add/remove/enable here (kinds: region, layer, global)
 scripts/build-tiles.mjs   snapshots + layer sources → tiles/atlas.pmtiles, wells.pmtiles, lookup/<region>.json
 scripts/pmtiles-writer.mjs minimal PMTiles v3 writer (gzip tiles, leaf directories)
+scripts/r2.mjs            publish / pull / prune data versions in Cloudflare R2 (S3 API)
+.github/workflows/data-refresh.yml  monthly: fetch all sources → tiles → new version in R2
+docs/DEPLOY.md            R2 bucket, CORS, API token, GitHub secrets, Cloudflare Pages
 public/sw.js              service worker: caches tile ranges + data files within a fixed budget
 scripts/remote-sqlite.mjs read tables of a remote SQLite/GeoPackage with HTTP range requests (OGIM, 3.8 GB)
 scripts/fetch-ogim.mjs    OGIM → supplementary layers extra/ogim (plants, terminals, platforms) and extra/flaring

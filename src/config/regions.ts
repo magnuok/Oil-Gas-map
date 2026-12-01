@@ -85,4 +85,23 @@ export const REGIONS: Region[] = [
 export const regionById = (id: string) => REGIONS.find((r) => r.id === id) ?? REGIONS[0];
 export const regionsInGroup = (group: RegionGroup) => REGIONS.filter((r) => r.group === group && r.available);
 
-export const DATA_BASE = `${import.meta.env.BASE_URL}data`;
+/**
+ * Where the data lives. Locally (npm run dev) and without VITE_DATA_URL: public/data next to the app.
+ * With VITE_DATA_URL (e.g. the Cloudflare R2 bucket's public URL) the app first reads
+ * `<VITE_DATA_URL>/current.json`, which names the folder of the newest published build
+ * (scripts/r2.mjs) – call resolveDataBase() before anything loads data.
+ */
+export let DATA_BASE = `${import.meta.env.BASE_URL}data`;
+export const DATA_URL: string | undefined = import.meta.env.VITE_DATA_URL?.replace(/\/$/, '') || undefined;
+
+export async function resolveDataBase(): Promise<void> {
+  if (!DATA_URL) return;
+  try {
+    const r = await fetch(`${DATA_URL}/current.json`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const current = (await r.json()) as { base: string };
+    DATA_BASE = `${DATA_URL}/${current.base}`;
+  } catch (e) {
+    console.error(`Could not read ${DATA_URL}/current.json – falling back to bundled data`, e);
+  }
+}
