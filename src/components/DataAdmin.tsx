@@ -3,7 +3,7 @@ import { cancelRefresh, fetchStatus, freshness, relativeDays, startRefresh, subs
 import { fmt } from '../lib/format';
 import type { DataSource, ManifestEntry, SourceGroup } from '../types';
 
-const GROUP_ORDER: SourceGroup[] = ['national', 'gem', 'world'];
+const GROUP_ORDER: SourceGroup[] = ['national', 'gem', 'layers', 'world'];
 const MAX_LOG = 400;
 
 interface Props {

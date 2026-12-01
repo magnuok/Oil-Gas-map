@@ -34,6 +34,11 @@ export const FACILITY_COLORS: Record<string, string> = {
   landfall: '#fde68a',
   loading: '#2dd4bf',
   wind: '#5eead4',
+  refinery: '#fb923c',
+  lng: '#818cf8',
+  gasplant: '#f87171',
+  terminal: '#a3e635',
+  compressor: '#94a3b8',
   other: '#cbd5e1',
 };
 export const FACILITY_LABELS: Record<string, string> = {
@@ -45,6 +50,11 @@ export const FACILITY_LABELS: Record<string, string> = {
   landfall: 'Landfall',
   loading: 'Loading buoy',
   wind: 'Offshore wind',
+  refinery: 'Refinery',
+  lng: 'LNG terminal',
+  gasplant: 'Gas / oil processing plant',
+  terminal: 'Petroleum terminal / tank farm',
+  compressor: 'Compressor station',
   other: 'Other',
 };
 
@@ -70,3 +80,6 @@ export const PROD_RAMP: [number, string][] = [
   [15, '#facc15'],
   [40, '#fef9c3'],
 ];
+
+/** Gas flaring sites (VIIRS): circle colour */
+export const FLARE_COLOR = '#f97316';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './map/MapView';
 import type { SourceId } from './map/layers';
 import LayerControl from './components/LayerControl';
@@ -16,6 +16,7 @@ import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
 import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
 import { useIsMobile } from './lib/useMobile';
 import { useSheet } from './lib/sheet';
+import { invalidateExtras, loadExtraSources, type ExtraSource } from './lib/extras';
 import { invalidateData, loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
 import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
 
@@ -27,6 +28,7 @@ const DEFAULT_LAYERS: LayerState = {
     discoveries: true,
     facilities: true,
     subsea: false,
+    flaring: false,
     pipelines: true,
     wellbores: false,
     licences: false,
@@ -35,6 +37,7 @@ const DEFAULT_LAYERS: LayerState = {
   fieldColor: 'hc',
   showInactive: false,
   basemap: 'light',
+  sources: {},
   minProductionKboed: 0,
   minAreaKm2: 0,
   world: { countries: true, flows: true, metric: 'balance', fuel: 'total', minFlowMtoe: 5 },
@@ -49,7 +52,7 @@ const EVENT_HOLD_MS = 2500;
 function loadLayerPrefs(): LayerState {
   try {
     const s = JSON.parse(localStorage.getItem('ogm.layers') ?? 'null');
-    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world } };
+    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world }, sources: { ...s.sources } };
   } catch {
     /* ignore */
   }
@@ -98,6 +101,12 @@ export default function App() {
   const panelOpen = panelOpenDesktop;
   /** Bumped when a data snapshot was rebuilt from the Data tab – everything derived from public/data reloads. */
   const [dataVersion, setDataVersion] = useState(0);
+  // supplementary layer sources from the manifest; the user can switch each one off (layers.sources)
+  const [extraSources, setExtraSources] = useState<ExtraSource[]>([]);
+  useEffect(() => {
+    loadExtraSources().then(setExtraSources).catch(() => setExtraSources([]));
+  }, [dataVersion]);
+  const activeExtras = useMemo(() => extraSources.filter((e) => layers.sources[e.id] !== false), [extraSources, layers.sources]);
   const regionPicker = useRef<HTMLDetailsElement>(null);
   const index = useRef(new Map<string, GeoJSON.Feature>());
   const [, setIndexVersion] = useState(0);
@@ -171,6 +180,7 @@ export default function App() {
 
   const onDataRefreshed = useCallback((sources: string[]) => {
     invalidateData();
+    invalidateExtras();
     if (sources.includes('history')) setHistoryData(null);
     setDataVersion((v) => v + 1);
   }, []);
@@ -420,6 +430,7 @@ export default function App() {
     >
       <MapView
         regions={regions}
+        extras={activeExtras}
         layers={layers}
         selectedId={selectedId}
         onSelect={select}
@@ -529,7 +540,7 @@ export default function App() {
         </div>
       </aside>
 
-      <LayerControl state={layers} onChange={setLayers} onOpen={mobile ? () => sheet.limit('peek') : undefined} />
+      <LayerControl state={layers} onChange={setLayers} extras={extraSources.filter((e) => regions.some((r) => e.regions.includes(r)))} onOpen={mobile ? () => sheet.limit('peek') : undefined} />
 
       {historyOn && (
         <TimelineBar

@@ -5,7 +5,7 @@ import { FACILITY_COLORS } from '../config/colors';
  * Facility icons drawn on a canvas at runtime (no sprite sheet to maintain).
  * One icon per facility category; "-p" variants get a gold ring = has processing.
  */
-export const ICON_CATEGORIES = ['fixed', 'ship', 'floater', 'subsea', 'onshore', 'landfall', 'loading', 'wind', 'other'] as const;
+export const ICON_CATEGORIES = ['fixed', 'ship', 'floater', 'subsea', 'onshore', 'landfall', 'loading', 'wind', 'refinery', 'lng', 'gasplant', 'terminal', 'compressor', 'other'] as const;
 export type IconCategory = (typeof ICON_CATEGORIES)[number];
 
 const PR = 2; // pixel ratio
@@ -109,6 +109,59 @@ export function drawIcon(cat: string, processing = false, size = 26): HTMLCanvas
       g.lineTo(...P(4, -7));
       g.lineTo(...P(7, -7));
       g.lineTo(...P(7, 6));
+      g.closePath();
+      g.fill();
+      break;
+    }
+    case 'refinery': {
+      // distillation columns + flare stack
+      g.fillRect(...P(-6.5, -5), 3.2 * u, 11 * u);
+      g.fillRect(...P(-2, -2), 3.2 * u, 8 * u);
+      line(P(4, 6), P(4, -6));
+      g.beginPath();
+      g.moveTo(...P(4, -6));
+      g.quadraticCurveTo(...P(6.5, -8), ...P(4.5, -9.5));
+      g.stroke();
+      line(P(-7.5, 6), P(7.5, 6));
+      break;
+    }
+    case 'lng': {
+      // spherical tank on legs
+      g.beginPath();
+      g.arc(...P(0, -1.5), 5 * u, 0, Math.PI * 2);
+      g.fill();
+      line(P(-4, 2), P(-5, 7));
+      line(P(4, 2), P(5, 7));
+      break;
+    }
+    case 'gasplant': {
+      // vessel + pipe rack
+      g.fillRect(...P(-6, -6), 4 * u, 12 * u);
+      line(P(-2, -2), P(6, -2));
+      line(P(-2, 2), P(6, 2));
+      line(P(3, -2), P(3, 6));
+      line(P(6, -6), P(6, 6));
+      break;
+    }
+    case 'terminal': {
+      // two storage tanks
+      g.fillRect(...P(-7, -1), 6 * u, 7 * u);
+      g.fillRect(...P(1, -4), 6 * u, 10 * u);
+      g.strokeStyle = FACILITY_COLORS.terminal;
+      line(P(-7, 1), P(-1, 1));
+      line(P(1, -2), P(7, -2));
+      break;
+    }
+    case 'compressor': {
+      // turbine arrow through a ring
+      g.beginPath();
+      g.arc(...P(0, 0), 5 * u, 0, Math.PI * 2);
+      g.stroke();
+      line(P(-7, 0), P(5, 0));
+      g.beginPath();
+      g.moveTo(...P(7.5, 0));
+      g.lineTo(...P(3.5, -3));
+      g.lineTo(...P(3.5, 3));
       g.closePath();
       g.fill();
       break;

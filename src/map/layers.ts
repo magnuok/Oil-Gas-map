@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
-import { HC_COLORS, HC_FALLBACK, PIPE_COLORS, PROD_RAMP } from '../config/colors';
+import { FLARE_COLOR, HC_COLORS, HC_FALLBACK, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
 
 export const BASEMAPS = {
@@ -17,8 +17,12 @@ export const SOURCES = {
   licences: 'licences',
   grid: 'quadrants',
   fieldpoints: 'fieldpoints',
+  /** only filled by supplementary layer sources (public/data/extra/…), no file in the region snapshot */
+  flares: 'flares',
 } as const;
 export type SourceId = keyof typeof SOURCES;
+/** Sources that have no file in public/data/<region>/ – their data comes only from layer sources. */
+export const EXTRA_ONLY_SOURCES = new Set<SourceId>(['flares']);
 
 /** Which sources a UI layer needs (sources are lazily loaded the first time a layer is shown). */
 export const LAYER_SOURCES: Record<LayerId, SourceId> = {
@@ -26,6 +30,7 @@ export const LAYER_SOURCES: Record<LayerId, SourceId> = {
   discoveries: 'discoveries',
   facilities: 'facilities',
   subsea: 'facilities',
+  flaring: 'flares',
   pipelines: 'pipelines',
   wellbores: 'wellbores',
   licences: 'licences',
@@ -97,7 +102,12 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
   const discoveries = withTime(['!', ['to-boolean', ['get', 'fieldNpdid']]], time, ['get', 'discoveryYear']);
   const pipelines = withTime(state.showInactive ? ['all'] : ['==', ['get', 'phase'], 'IN SERVICE'], time, ['get', 'startYear'], ['get', 'startup']);
   const subsea = withTime(['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
-  const surface = withTime(['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
+  const surface = withTime(
+    // thousands of compressor stations in North America: only from zoom 5
+    ['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active'], ['any', ['!=', ['get', 'category'], 'compressor'], ['>=', ['zoom'], 5]]],
+    time,
+    ['get', 'startup'],
+  );
 
   return [
     // --- Block grid -------------------------------------------------------
@@ -289,6 +299,28 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
         paint: { 'icon-opacity': ['case', ['get', 'active'], 0.95, 0.35] as unknown as ExpressionSpecification },
       },
     },
+    // --- Gas flaring (VIIRS) – circle area ∝ gas flared in the latest year ----------
+    {
+      group: 'flaring',
+      layer: {
+        id: 'flaring-circle',
+        type: 'circle',
+        source: 'flares',
+        paint: {
+          // latest = million m³ flared in the latest year
+          'circle-radius': [
+            'interpolate', ['linear'], ['zoom'],
+            2, ['max', 1.5, ['*', 0.3, ['sqrt', ['coalesce', ['get', 'latest'], 0]]]],
+            6, ['max', 2.5, ['*', 0.8, ['sqrt', ['coalesce', ['get', 'latest'], 0]]]],
+            10, ['max', 4, ['*', 1.3, ['sqrt', ['coalesce', ['get', 'latest'], 0]]]],
+          ] as unknown as ExpressionSpecification,
+          'circle-color': FLARE_COLOR,
+          'circle-opacity': ['case', ['>', ['coalesce', ['get', 'latest'], 0], 0.5], 0.55, 0.2] as unknown as ExpressionSpecification,
+          'circle-stroke-color': selected('#ffffff', hover('#ffffff', '#c2410c')),
+          'circle-stroke-width': selected(2.5, hover(2, 0.6)),
+        },
+      },
+    },
     // --- Surface facilities (icons by type) --------------------------------
     {
       group: 'facilities',
@@ -415,6 +447,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
 export const INTERACTIVE_LAYERS = [
   'facilities-icon',
   'subsea-icon',
+  'flaring-circle',
   'bubbles-circle',
   'wellbores-circle',
   'pipelines-line',

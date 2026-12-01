@@ -55,7 +55,7 @@ export async function fetchStatus(): Promise<DataStatus> {
     available: false,
     sources: entries.map((e) => ({ id: e.id, label: e.label, kind: e.kind, group: e.group, outputs: [], staleAfterDays: e.staleAfterDays, note: e.note })),
     groups: {},
-    groupLabels: { national: 'National regulators', gem: 'Global Energy Monitor regions', world: 'World energy' },
+    groupLabels: { national: 'National regulators', gem: 'Global Energy Monitor regions', layers: 'Supplementary layers', world: 'World energy' },
     manifest,
     job: null,
     lastJob: null,

@@ -11,9 +11,10 @@
  * Usage
  *   node scripts/build.mjs <source|group ...> [--force] [--json]
  *   node scripts/build.mjs --index            # (re)create manifest.json from what is in public/data
+ *   node scripts/build.mjs --remove <source>  # delete a source's published files and manifest entry
  *
- *   sources: no uk me eu cis af ca us mx sa asia au countries trade history
- *   groups:  national gem world all
+ *   sources: see scripts/sources.mjs (no uk me eu … ogim flaring countries trade history)
+ *   groups:  national gem layers world all
  *   --force  accept a snapshot that fails the sanity checks (far fewer features, older cutoff)
  *   --json   NDJSON progress events on stdout (used by scripts/data-admin-plugin.mjs)
  */
@@ -21,7 +22,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { format } from 'node:util';
-import { SOURCES, expandSelection } from './sources.mjs';
+import { ALL_SOURCES, SOURCES, expandSelection } from './sources.mjs';
 
 const DATA = path.resolve('public/data');
 const STAGE = path.resolve('.build');
@@ -34,6 +35,7 @@ const flags = new Set(argv.filter((a) => a.startsWith('--')));
 const JSON_MODE = flags.has('--json');
 const FORCE = flags.has('--force');
 const INDEX = flags.has('--index');
+const REMOVE = flags.has('--remove');
 
 process.env.DATA_OUT = STAGE;
 
@@ -81,6 +83,14 @@ async function describe(source, base) {
   for (const out of source.outputs) await walk(path.join(base, out), acc);
   let fetchedAt = null, productionCutoff = null;
   const counts = {};
+  if (source.kind === 'layer') {
+    // layer sources describe themselves in <output>/index.json (see scripts/fetch-ogim.mjs)
+    const index = await readJson(path.join(base, source.outputs[0], 'index.json')).catch(() => null);
+    if (!index) throw new Error(`${source.outputs[0]}/index.json missing – the build produced no layer`);
+    fetchedAt = index.fetchedAt;
+    for (const [k, v] of Object.entries(index.counts ?? {})) if (typeof v === 'number') counts[k] = v;
+    return { fetchedAt, productionCutoff: null, counts, bytes: acc.bytes, files: acc.files, regions: Object.keys(index.regions ?? {}) };
+  }
   if (source.kind === 'region') {
     const summary = await readJson(path.join(base, source.id, 'summary.json')).catch(() => null);
     if (!summary) throw new Error(`${source.id}/summary.json missing – the build produced no snapshot`);
@@ -123,7 +133,8 @@ async function writeManifest(m) {
   await mkdir(DATA, { recursive: true });
   await writeFile(MANIFEST, JSON.stringify({ ...m, generatedAt: new Date().toISOString() }, null, 1));
 }
-const meta = ({ id, label, kind, group, staleAfterDays, note }) => ({ id, label, kind, group, staleAfterDays, note });
+const meta = ({ id, label, kind, group, staleAfterDays, note, target, licence, attribution, url }) =>
+  ({ id, label, kind, group, staleAfterDays, note, ...(kind === 'layer' ? { target, licence, attribution, url } : {}) });
 
 /** Windows can refuse to rename a directory while an indexer/watcher still holds a handle – retry briefly. */
 async function renameRetry(from, to, tries = 6) {
@@ -145,6 +156,8 @@ async function swap(source) {
   try {
     for (const out of source.outputs) {
       const live = path.join(DATA, out);
+      await mkdir(path.dirname(live), { recursive: true });
+      await mkdir(path.dirname(path.join(old, out)), { recursive: true });
       if (existsSync(live)) { await renameRetry(live, path.join(old, out)); moved.push(out); }
       await renameRetry(path.join(STAGE, out), live);
     }
@@ -212,12 +225,27 @@ async function indexExisting() {
   emit({ t: 'end', ok: Object.keys(sources), failed: [] });
 }
 
+/** Delete a source's published outputs and its manifest entry (pair with `enabled: false` in sources.mjs). */
+async function removeSources(ids) {
+  const manifest = await readManifest();
+  for (const id of ids) {
+    const source = ALL_SOURCES[id];
+    if (!source) throw new Error(`unknown source "${id}"`);
+    for (const out of source.outputs) await rm(path.join(DATA, out), { recursive: true, force: true });
+    delete manifest.sources[id];
+    emit({ t: 'log', source: id, level: 'log', msg: `[remove] ${id}: deleted ${source.outputs.join(', ')}` });
+  }
+  await writeManifest(manifest);
+  if (ids.some((id) => SOURCES[id])) emit({ t: 'log', source: null, level: 'warn', msg: '[remove] still enabled in scripts/sources.mjs – set enabled: false or the next "all" build brings it back' });
+}
+
 async function main() {
   if (INDEX) return indexExisting();
+  if (REMOVE) return removeSources(argv.filter((a) => !a.startsWith('--')));
   const ids = expandSelection(argv.filter((a) => !a.startsWith('--')));
   if (!ids.length) {
     console.error('usage: node scripts/build.mjs <source|group ...> [--force] [--json] | --index');
-    console.error(`       sources: ${Object.keys(SOURCES).join(' ')}\n       groups:  national gem world all`);
+    console.error(`       sources: ${Object.keys(SOURCES).join(' ')}\n       groups:  national gem layers world all`);
     process.exit(2);
   }
   await mkdir(STAGE, { recursive: true });

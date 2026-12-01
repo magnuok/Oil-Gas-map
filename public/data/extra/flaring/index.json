@@ -1,0 +1,27 @@
+{
+ "id": "flaring",
+ "fetchedAt": "2026-12-01T17:17:25.746Z",
+ "source": "OGIM v3.1 (Zenodo record 24505991)",
+ "regions": {
+  "af": 1203,
+  "asia": 1188,
+  "au": 114,
+  "ca": 404,
+  "cis": 1928,
+  "eu": 91,
+  "me": 1528,
+  "mx": 213,
+  "no": 38,
+  "sa": 687,
+  "uk": 74,
+  "us": 3263
+ },
+ "counts": {
+  "sites": 10731
+ },
+ "years": [
+  2012,
+  2025
+ ],
+ "totalBcm": 166.3
+}

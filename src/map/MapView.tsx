@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type FilterSpecification, type GeoJSONSource, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { BASEMAPS, INTERACTIVE_LAYERS, LAYER_SOURCES, SOURCES, buildLayers, type SourceId } from './layers';
+import { BASEMAPS, EXTRA_ONLY_SOURCES, INTERACTIVE_LAYERS, LAYER_SOURCES, SOURCES, buildLayers, type SourceId } from './layers';
+import { loadExtra, mergeExtras, type ExtraSource } from '../lib/extras';
 import { loadCountries, loadCountryOutlines, loadGeojson, loadTrade } from '../lib/data';
 import { countryMetric } from '../lib/energy';
 import type { BaseProps, HistoryFile, HistoryFuel, LayerId, LayerState, CountriesFile } from '../types';
@@ -21,6 +22,8 @@ export interface MapHistory {
 
 interface Props {
   regions: string[];
+  /** supplementary layer sources that are switched on (merged into their target source) */
+  extras: ExtraSource[];
   layers: LayerState;
   selectedId: string | null;
   onSelect: (p: BaseProps | null) => void;
@@ -59,13 +62,17 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
+export default function MapView({ regions, extras, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const regionIdsRef = useRef(regions);
   regionIdsRef.current = regions;
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
+  const extrasKey = extras.map((e) => e.id).join(',');
+  const attributionRef = useRef<maplibregl.AttributionControl | null>(null);
   const loaded = useRef(new Map<SourceId, GeoJSON.FeatureCollection>());
   const layersRef = useRef(layers);
   layersRef.current = layers;
@@ -130,14 +137,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     if (!desktop) map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false, showCompass: desktop }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
-    map.addControl(
-      new maplibregl.AttributionControl({
-        compact: true,
-        customAttribution: [...new Set(regionConfigs
-          .map((r) => `Data © <a href="${r.sourceUrl ?? '#'}" target="_blank">${r.sourceShort ?? r.source ?? ''}</a>${r.licence ? ` (${r.licence})` : ''}`))]
-          .join(' · '),
-      }),
-    );
+    setAttribution(map);
     (window as unknown as { __map: MLMap }).__map = map;
 
     map.on('style.load', () => {
@@ -189,6 +189,20 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regions.join(',')]);
 
+  /** Credits for the selected regions and the layer sources that are switched on. */
+  function setAttribution(map: MLMap) {
+    const regionConfigs = regionIdsRef.current.map((id) => REGIONS.find((x) => x.id === id) ?? regionById(id));
+    const credits = [
+      ...regionConfigs.map((r) => `Data © <a href="${r.sourceUrl ?? '#'}" target="_blank">${r.sourceShort ?? r.source ?? ''}</a>${r.licence ? ` (${r.licence})` : ''}`),
+      ...extrasRef.current
+        .filter((e) => regionIdsRef.current.some((r) => e.regions.includes(r)))
+        .map((e) => `<a href="${e.url ?? '#'}" target="_blank">${e.attribution ?? e.label}</a>${e.licence ? ` (${e.licence})` : ''}`),
+    ];
+    if (attributionRef.current) map.removeControl(attributionRef.current);
+    attributionRef.current = new maplibregl.AttributionControl({ compact: true, customAttribution: [...new Set(credits)].join(' · ') });
+    map.addControl(attributionRef.current);
+  }
+
   /** (Re)creates all sources & layers – called on style load and on layer state changes. */
   function syncLayers(map: MLMap) {
     if (!styleReady.current) return;
@@ -234,7 +248,7 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     for (const { group, layer } of allSpecs) {
       if (group !== 'world' && group !== 'history' && !state.visible[group]) continue;
       // present-day production bubbles make no sense in 1950 – the timeline's country bubbles take their place
-      if (history && group === 'bubbles') continue;
+      if (history && (group === 'bubbles' || group === 'flaring')) continue;
       if (!map.getSource((layer as { source: string }).source)) continue;
       // place our layers below the basemap's place labels when possible
       const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !allSpecs.some((s) => s.layer.id === l.id))?.id;
@@ -249,12 +263,18 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
   /** Fetches one source for the selected regions and pushes it into the map. */
   function loadSource(map: MLMap, s: SourceId) {
     const regionIds = regionIdsRef.current;
-    Promise.all(regionIds.map((id) => loadGeojson(id, SOURCES[s]))).then((collections) => {
-      // the region (and thus the map) may have changed while this request was in flight
-      if (mapRef.current !== map) return;
+    const key = extrasRef.current.map((e) => e.id).join(',');
+    const base = EXTRA_ONLY_SOURCES.has(s) ? [] : regionIds.map((id) => loadGeojson(id, SOURCES[s]));
+    // supplementary layer sources for this map source, only for the regions they cover
+    const extra = extrasRef.current
+      .filter((e) => e.target === SOURCES[s])
+      .flatMap((e) => regionIds.filter((r) => e.regions.includes(r)).map((r) => loadExtra(e.id, r)));
+    Promise.all([Promise.all(base), Promise.all(extra)]).then(([collections, extraCollections]) => {
+      // the region (and thus the map) or the set of sources may have changed while this request was in flight
+      if (mapRef.current !== map || key !== extrasRef.current.map((e) => e.id).join(',')) return;
       const fc: GeoJSON.FeatureCollection = {
         type: 'FeatureCollection',
-        features: collections.flatMap((collection) => collection.features),
+        features: mergeExtras(collections.flatMap((c) => c.features), extraCollections.flatMap((c) => c.features)),
       };
       loaded.current.set(s, fc);
       (map.getSource(s) as GeoJSONSource | undefined)?.setData(fc);
@@ -413,6 +433,19 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedCountry]);
 
+  // a layer source was switched on/off: reload the map sources it feeds and update the credits
+  const firstExtras = useRef(true);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (firstExtras.current) { firstExtras.current = false; if (!extrasKey) return; }
+    if (!map) return;
+    setAttribution(map);
+    for (const s of Object.keys(SOURCES) as SourceId[]) {
+      if (map.getSource(s)) { loaded.current.delete(s); loadSource(map, s); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extrasKey]);
+
   // a snapshot was rebuilt: re-fetch every source already on the map, and let the world/trade layers reload lazily
   useEffect(() => {
     const map = mapRef.current;
@@ -446,6 +479,7 @@ const kindToSource: Record<string, SourceId> = {
   pipeline: 'pipelines',
   wellbore: 'wellbores',
   licence: 'licences',
+  flare: 'flares',
 };
 
 function pick(map: MLMap, point: maplibregl.Point, include: (layerId: string) => boolean = () => true): MapGeoJSONFeature | undefined {
@@ -505,10 +539,12 @@ function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub
     pipeline: 'Pipeline',
     wellbore: 'Wellbore',
     licence: 'Production licence',
+    flare: 'Gas flaring',
   };
   let sub = kindLabel[p.kind] ?? p.kind;
   if (p.kind === 'field' && typeof p.oe12 === 'number' && p.oe12 > 0) sub += ` · ${p.oe12.toFixed(2)} MSm³ o.e. last 12 mo`;
   else if (p.kind === 'facility') sub += ` · ${String(p.type ?? '').toLowerCase()}`;
+  else if (p.kind === 'flare') sub = `Gas flaring · ${Number(p.latest ?? 0).toFixed(1)} million m³ in ${Number(p.from) + JSON.parse(String(p.vols ?? '[]')).length - 1}`;
   else if (p.kind === 'pipeline') sub += ` · ${p.medium ?? ''} ${p.dimension ? `${p.dimension}"` : ''}`;
   else if (p.status) sub += ` · ${String(p.status).toLowerCase()}`;
   return { name: p.name, sub };

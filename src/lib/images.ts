@@ -15,7 +15,7 @@ export interface CommonsImage {
 
 const API = 'https://commons.wikimedia.org/w/api.php';
 const mem = new Map<string, Promise<CommonsImage[]>>();
-const CONTEXT = '(platform OR plattform OR field OR feltet OR FPSO OR rig OR Nordsjøen OR "North Sea" OR Norskehavet OR Barentshavet OR Statoil OR Equinor OR oljemuseum OR terminal OR anlegg)';
+const CONTEXT = '(platform OR plattform OR field OR feltet OR FPSO OR rig OR Nordsjøen OR "North Sea" OR Norskehavet OR Barentshavet OR Statoil OR Equinor OR oljemuseum OR terminal OR anlegg OR refinery OR raffinerie OR refinería OR raffineria OR LNG OR "gas plant" OR "oil field" OR oilfield)';
 
 const strip = (html = '') => {
   const d = document.createElement('div');

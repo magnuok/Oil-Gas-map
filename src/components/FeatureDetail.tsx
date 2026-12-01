@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { FACILITY_COLORS, FACILITY_LABELS, HC_COLORS, HC_FALLBACK, HC_LABELS, PIPE_COLORS } from '../config/colors';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { extraSource } from '../lib/extras';
+import { FACILITY_COLORS, FACILITY_LABELS, FLARE_COLOR, HC_COLORS, HC_FALLBACK, HC_LABELS, PIPE_COLORS } from '../config/colors';
 import { regionById } from '../config/regions';
 import { loadFieldDetail } from '../lib/data';
 import { fmt, msm3ToKboed, nice } from '../lib/format';
@@ -26,12 +28,15 @@ const KIND_LABEL: Record<string, string> = {
   pipeline: 'Pipeline',
   wellbore: 'Wellbore',
   licence: 'Production licence',
+  flare: 'Gas flaring site',
 };
 
 export default function FeatureDetail({ props: p, region, index, onPick, onPickCompany, onClose }: Props) {
   const color =
     p.kind === 'facility'
       ? FACILITY_COLORS[String(p.category)] ?? FACILITY_COLORS.other
+      : p.kind === 'flare'
+        ? FLARE_COLOR
       : p.kind === 'pipeline'
         ? PIPE_COLORS[String(p.medium)] ?? '#cbd5e1'
         : HC_COLORS[String(p.hc)] ?? HC_FALLBACK;
@@ -65,6 +70,8 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
       {p.kind === 'pipeline' && <PipelineBody p={p} />}
       {p.kind === 'wellbore' && <WellboreBody p={p} />}
       {p.kind === 'licence' && <LicenceBody p={p} />}
+      {p.kind === 'flare' && <FlareBody p={p} />}
+      <SourceNote src={p.src} />
 
       {p.url ? (
         <p className="small">
@@ -222,6 +229,8 @@ function FacilityBody({ p, region, index, onPick }: { p: BaseProps; region: stri
           ['Operator', p.operator],
           ['Belongs to', p.belongsTo ? `${nice(p.belongsTo)} (${nice(p.belongsToKind)})` : null],
           ['Pipeline system', p.system],
+          ['Capacity', p.capacity],
+          ['Products', p.commodity],
           ['Start-up', p.startup],
           ['Removed', p.removed],
           ['Design lifetime', p.designLifetime ? `${p.designLifetime} years` : null],
@@ -327,6 +336,57 @@ function LicenceBody({ p }: { p: BaseProps }) {
         ['Licensing round', p.round],
       ]}
     />
+  );
+}
+
+function FlareBody({ p }: { p: BaseProps }) {
+  const vols = (Array.isArray(p.vols) ? p.vols : []) as number[];
+  const from = Number(p.from);
+  const rows = vols.map((v, i) => ({ year: String(from + i), v }));
+  const last = rows[rows.length - 1];
+  const peak = rows.reduce((a, r) => (r.v > a.v ? r : a), rows[0] ?? { year: '–', v: 0 });
+  return (
+    <>
+      <div className="tiles">
+        <Tile v={fmt(last?.v ?? 0, 1)} l={`million m³ flared in ${last?.year ?? '–'}`} big />
+        <Tile v={fmt(peak.v, 1)} l={`peak (${peak.year})`} />
+      </div>
+      {rows.length > 1 && (
+        <div style={{ height: 150 }}>
+          <ResponsiveContainer>
+            <BarChart data={rows} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
+              <XAxis dataKey="year" tick={{ fontSize: 10 }} interval={2} />
+              <YAxis tick={{ fontSize: 10 }} />
+              <Tooltip formatter={(v: number) => [`${fmt(v, 1)} million m³`, 'Flared']} />
+              <Bar dataKey="v" fill={FLARE_COLOR} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      <Facts
+        rows={[
+          ['Type', p.type],
+          ['Location', p.offshore ? 'Offshore' : 'Onshore'],
+          ['Operator', p.operator],
+        ]}
+      />
+      <p className="muted small">
+        Estimated from night-time satellite observations of the flame (VIIRS Nightfire). 1 bcm ≈ 6.3 million barrels of oil equivalent burnt
+        without use.
+      </p>
+    </>
+  );
+}
+
+/** Credit line for features that come from a supplementary layer source. */
+function SourceNote({ src }: { src: unknown }) {
+  const s = extraSource(src);
+  if (!s) return null;
+  return (
+    <p className="small muted">
+      Source: {s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.attribution ?? s.label}</a> : s.attribution ?? s.label}
+      {s.licence ? ` (${s.licence})` : ''}
+    </p>
   );
 }
 

@@ -1,4 +1,4 @@
-export type FeatureKind = 'field' | 'discovery' | 'facility' | 'pipeline' | 'wellbore' | 'licence';
+export type FeatureKind = 'field' | 'discovery' | 'facility' | 'pipeline' | 'wellbore' | 'licence' | 'flare';
 
 /** Common properties – every feature from every region has these. */
 export interface BaseProps {
@@ -65,7 +65,7 @@ export interface Summary {
   topFields: { id: string; name: string; oe12: number; hc: string }[];
 }
 
-export type LayerId = 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
+export type LayerId = 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'flaring' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
 
 export type WorldMetric = 'balance' | 'production' | 'consumption';
 export type WorldFuel = 'total' | 'oil' | 'gas';
@@ -88,6 +88,8 @@ export interface LayerState {
   fieldColor: 'hc' | 'production';
   showInactive: boolean;
   basemap: 'dark' | 'light';
+  /** supplementary layer sources switched off by the user (id → false); missing = on */
+  sources: Record<string, boolean>;
   minProductionKboed: number;
   minAreaKm2: number;
   world: WorldLayers;
@@ -253,14 +255,19 @@ export interface HistoryState {
 
 // --- Data snapshots (public/data/manifest.json, written by scripts/build.mjs) -------------
 
-export type SourceGroup = 'national' | 'gem' | 'world';
+export type SourceGroup = 'national' | 'gem' | 'layers' | 'world';
 
 /** A refreshable snapshot: a region directory or a set of global files (see scripts/sources.mjs). */
 export interface DataSource {
   id: string;
   label: string;
-  kind: 'region' | 'global';
+  kind: 'region' | 'layer' | 'global';
   group: SourceGroup;
+  /** layer sources: the map source their features are merged into (facilities, flares …) */
+  target?: string;
+  licence?: string;
+  attribution?: string;
+  url?: string;
   outputs: string[];
   /** the UI hints that the snapshot is probably outdated after this many days */
   staleAfterDays: number;
@@ -276,6 +283,8 @@ export interface ManifestEntry extends Omit<DataSource, 'outputs'> {
   builtAt?: string;
   durationS?: number | null;
   lastError?: { at: string; message: string };
+  /** layer sources: regions that have a file in public/data/extra/<id>/ */
+  regions?: string[];
 }
 
 export interface DataManifest {

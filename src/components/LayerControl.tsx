@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { FACILITY_LABELS, HC_COLORS, HC_LABELS, PIPE_COLORS, PROD_RAMP } from '../config/colors';
+import { FACILITY_LABELS, FLARE_COLOR, HC_COLORS, HC_LABELS, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
+import type { ExtraSource } from '../lib/extras';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
 import WorldControls, { MapModeControl } from './WorldControls';
 
@@ -10,13 +11,14 @@ const LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'discoveries', label: 'Discoveries', hint: 'not yet developed' },
   { id: 'facilities', label: 'Platforms & plants' },
   { id: 'subsea', label: 'Subsea templates' },
+  { id: 'flaring', label: 'Gas flaring', hint: 'satellite, size = volume' },
   { id: 'pipelines', label: 'Pipelines' },
   { id: 'wellbores', label: 'Wellbores', hint: '~10k points' },
   { id: 'licences', label: 'Production licences' },
   { id: 'grid', label: 'Quadrant grid' },
 ];
 
-export default function LayerControl({ state, onChange, onOpen }: { state: LayerState; onChange: (s: LayerState) => void; onOpen?: () => void }) {
+export default function LayerControl({ state, onChange, onOpen, extras = [] }: { state: LayerState; onChange: (s: LayerState) => void; onOpen?: () => void; extras?: ExtraSource[] }) {
   const [open, setOpenState] = useState(window.innerWidth > 800);
   const setOpen = (next: boolean) => {
     setOpenState(next);
@@ -96,12 +98,36 @@ export default function LayerControl({ state, onChange, onOpen }: { state: Layer
                   <span className="legend-icon"><i className="ring" style={{ borderColor: PROCESSING_RING }} />Gold ring = processing</span>
                 </div>
               )}
+              {state.visible.flaring && (
+                <div className="legend">
+                  <span><i style={{ background: FLARE_COLOR, opacity: 0.7 }} />Flared gas, latest year (VIIRS) – circle area ∝ volume</span>
+                </div>
+              )}
               {state.visible.pipelines && (
                 <div className="legend">
                   {Object.entries(PIPE_COLORS).map(([k, c]) => (
                     <span key={k}><i className="line" style={{ background: c }} />{k}</span>
                   ))}
                 </div>
+              )}
+
+              {extras.length > 0 && (
+                <>
+                  <div className="sep" />
+                  <div className="kicker">Data sources</div>
+                  <div className="small muted">Supplementary datasets merged into the layers above.</div>
+                  {extras.map((e) => (
+                    <label key={e.id} className="switch-row" title={[e.attribution, e.licence].filter(Boolean).join(' · ')}>
+                      <input
+                        type="checkbox"
+                        checked={state.sources[e.id] !== false}
+                        onChange={() => set({ sources: { ...state.sources, [e.id]: state.sources[e.id] === false } })}
+                      />
+                      <span className="switch" />
+                      <span>{e.label}</span>
+                    </label>
+                  ))}
+                </>
               )}
 
               <div className="sep" />
