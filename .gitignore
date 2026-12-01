@@ -4,3 +4,6 @@ dist
 .build
 .DS_Store
 *.log
+# vector tiles + lookups – built from public/data by scripts/build-tiles.mjs
+public/data/tiles
+public/data/.tiles-*

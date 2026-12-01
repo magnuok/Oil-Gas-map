@@ -17,6 +17,7 @@
  *   groups:  national gem layers world all
  *   --force  accept a snapshot that fails the sanity checks (far fewer features, older cutoff)
  *   --json   NDJSON progress events on stdout (used by scripts/data-admin-plugin.mjs)
+ *   --no-tiles  skip rebuilding public/data/tiles (vector tiles + lookups) after the sources
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -251,6 +252,18 @@ async function main() {
   await mkdir(STAGE, { recursive: true });
   const ok = [], failed = [];
   for (const [i, id] of ids.entries()) ((await buildSource(id, i + 1, ids.length)) ? ok : failed).push(id);
+  // the app reads vector tiles built from all published snapshots – refresh them when anything changed
+  const tilesNeeded = ok.some((id) => SOURCES[id].kind !== 'global');
+  if (tilesNeeded && !flags.has('--no-tiles')) {
+    currentSource = 'tiles';
+    try {
+      await (await import('./build-tiles.mjs')).build();
+    } catch (e) {
+      emit({ t: 'error', source: 'tiles', message: `vector tiles: ${e.message}` });
+      failed.push('tiles');
+    }
+    currentSource = null;
+  }
   emit({ t: 'end', ok, failed });
   if (failed.length) process.exitCode = 1;
 }

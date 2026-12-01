@@ -27,8 +27,6 @@ export const dataUrl = (region: string, file: string) => `${DATA_BASE}/${region}
 
 export const loadSummary = (region: string) => getJson<Summary>(dataUrl(region, 'summary.json'));
 export const loadFieldDetail = (region: string, npdid: number | string) => getJson<FieldDetail>(dataUrl(region, `fields/${npdid}.json`));
-export const loadGeojson = (region: string, name: string) =>
-  getJson<GeoJSON.FeatureCollection>(dataUrl(region, `${name}.geojson`));
 export const loadCompanies = (region: string) => getJson<CompaniesFile>(dataUrl(region, 'companies.json'));
 export const loadCountries = () => getJson<CountriesFile>(`${DATA_BASE}/countries.json`);
 export const loadCountryOutlines = () =>

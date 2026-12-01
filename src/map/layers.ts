@@ -7,7 +7,7 @@ export const BASEMAPS = {
   light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
 } as const;
 
-/** GeoJSON sources: source id → file name in public/data/<region>/ */
+/** Infrastructure layers: id = source layer in the vector tiles (scripts/build-tiles.mjs) → snapshot file name */
 export const SOURCES = {
   fields: 'fields',
   discoveries: 'discoveries',
@@ -17,12 +17,10 @@ export const SOURCES = {
   licences: 'licences',
   grid: 'quadrants',
   fieldpoints: 'fieldpoints',
-  /** only filled by supplementary layer sources (public/data/extra/…), no file in the region snapshot */
+  /** only from supplementary layer sources (public/data/extra/flaring) */
   flares: 'flares',
 } as const;
 export type SourceId = keyof typeof SOURCES;
-/** Sources that have no file in public/data/<region>/ – their data comes only from layer sources. */
-export const EXTRA_ONLY_SOURCES = new Set<SourceId>(['flares']);
 
 /** Which sources a UI layer needs (sources are lazily loaded the first time a layer is shown). */
 export const LAYER_SOURCES: Record<LayerId, SourceId> = {

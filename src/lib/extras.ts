@@ -1,10 +1,9 @@
 /**
- * Supplementary layer sources (kind "layer" in scripts/sources.mjs): extra features per region in
- * public/data/extra/<id>/<region>.geojson that are merged into a map source (facilities, flares …).
- * Which sources exist, and for which regions, is read from manifest.json – so adding or removing
- * a source in the registry needs no change here.
+ * Supplementary layer sources (kind "layer" in scripts/sources.mjs). Their features are part of the
+ * vector tiles (tagged with `src`); this module lists them from manifest.json for the Layers panel,
+ * the map credits and the source line in the detail panel – adding or removing a source in the
+ * registry needs no change here.
  */
-import { DATA_BASE } from '../config/regions';
 import { loadManifest } from './data';
 import type { ManifestEntry } from '../types';
 
@@ -45,25 +44,3 @@ export async function loadExtraSources(): Promise<ExtraSource[]> {
 
 /** Credit for a feature's `src` property, e.g. "OGIM v3.1 … (CC BY 4.0)". */
 export const extraSource = (id: unknown) => (typeof id === 'string' ? known.get(id) : undefined);
-
-const cache = new Map<string, Promise<GeoJSON.FeatureCollection>>();
-export function loadExtra(id: string, region: string): Promise<GeoJSON.FeatureCollection> {
-  const url = `${DATA_BASE}/extra/${id}/${region}.geojson`;
-  if (!cache.has(url)) {
-    cache.set(url, fetch(url, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : { type: 'FeatureCollection', features: [] })));
-  }
-  return cache.get(url)!;
-}
-export const invalidateExtras = () => cache.clear();
-
-/**
- * Merge base features with supplementary ones. A supplementary feature may list `supersedes`
- * (ids of base features describing the same installation, e.g. an unnamed satellite-detected
- * platform) – those are dropped.
- */
-export function mergeExtras(base: GeoJSON.Feature[], extras: GeoJSON.Feature[]): GeoJSON.Feature[] {
-  if (!extras.length) return base;
-  const hidden = new Set<string>();
-  for (const f of extras) for (const id of (f.properties?.supersedes as string[] | undefined) ?? []) hidden.add(id);
-  return [...(hidden.size ? base.filter((f) => !hidden.has(f.properties?.id)) : base), ...extras];
-}

@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+/**
+ * Turns the published snapshots (public/data/<region>/*.geojson + public/data/extra/<id>/<region>.geojson)
+ * into what the app actually downloads:
+ *
+ *   public/data/tiles/atlas.pmtiles        one vector-tile archive with every map layer of every region
+ *                                         (source layers: fields, fieldpoints, discoveries, facilities,
+ *                                         pipelines, licences, grid, flares). The map fetches only the
+ *                                         tiles in view, so a phone loads a few hundred kB whatever the
+ *                                         number of regions or sources.
+ *   public/data/tiles/wells.pmtiles        wellbores (tens of thousands of points in the North Sea) –
+ *                                         only fetched while the Wellbores layer is switched on
+ *   public/data/tiles/lookup/<region>.json properties + bounding box of every feature, without geometry –
+ *                                         for search, shared links and the detail panel; loaded on demand
+ *   public/data/tiles/index.json           version (cache key for the files above), sizes, regions
+ *
+ * Tiles carry only the properties the map styles, filters and hover texts need (plus `region`, the
+ * layer source `src` and `sup` = the layer source that supersedes a feature), keeping them small;
+ * the full properties are in the lookup files. Features get a minimum zoom by importance (refineries
+ * from zoom 0, compressor stations from 5 …) so low-zoom tiles stay light.
+ *
+ * Pure JavaScript (geojson-vt + vt-pbf + scripts/pmtiles-writer.mjs) – runs on any OS and in CI.
+ * These files are build output, not committed: the deploy workflow and `npm run dev` build them.
+ *
+ * Usage: node scripts/build-tiles.mjs [--if-missing]
+ */
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import geojsonvt from 'geojson-vt';
+import vtpbf from 'vt-pbf';
+import { PMTilesWriter } from './pmtiles-writer.mjs';
+import { SOURCES } from './sources.mjs';
+import { isMain, makeLog } from './lib.mjs';
+
+const log = makeLog('tiles');
+const DATA = path.resolve('public/data');
+const OUT = path.join(DATA, 'tiles');
+const MAX_ZOOM = 10; // ~10 m precision at extent 4096; the map overzooms beyond
+
+/** Map layers: source layer id → snapshot file and the zoom from which a feature is in the tiles. */
+const LAYERS = {
+  // small outlines are invisible at world scale – they join the tiles as their size becomes visible
+  fields: { file: 'fields', minzoom: (p) => (p.areaKm2 >= 1000 ? 0 : p.areaKm2 >= 100 ? 2 : p.areaKm2 >= 10 ? 4 : 5) },
+  // production bubbles: big producers everywhere, the rest when zooming in
+  fieldpoints: { file: 'fieldpoints', minzoom: (p) => (p.oe12 >= 1 ? 0 : p.oe12 > 0.05 ? 2 : p.oe12 > 0 ? 4 : 6), noLookup: true },
+  discoveries: { file: 'discoveries', minzoom: () => 3 },
+  facilities: {
+    file: 'facilities',
+    minzoom: (p) => {
+      if (p.category === 'subsea' || p.category === 'compressor') return 5;
+      if (p.category === 'refinery' || p.category === 'lng') return 0;
+      if (p.processing) return 3;
+      return 4;
+    },
+  },
+  pipelines: { file: 'pipelines', minzoom: (p) => (Number(p.dimension) >= 24 || p.label ? 0 : Number(p.dimension) >= 12 ? 2 : 4) },
+  // ~23 000 wells in the North Sea alone: only when zoomed in (details come from the lookup)
+  wellbores: { file: 'wellbores', minzoom: () => 7, lookupFile: 'wells', archive: 'wells' },
+  licences: { file: 'licences', minzoom: () => 3 },
+  grid: { file: 'quadrants', minzoom: () => 3, noLookup: true },
+  flares: { file: null, minzoom: (p) => (p.latest >= 200 ? 0 : p.latest >= 20 ? 2 : p.latest >= 2 ? 4 : 6) },
+};
+/** Properties used by src/map/layers.ts (styles, filters) and MapView (hover) – everything else stays in the lookup. */
+const TILE_PROPS = new Set([
+  'id', 'kind', 'name', 'region', 'src', 'sup', 'category', 'processing', 'active', 'startup', 'status', 'hc', 'oe12', 'areaKm2',
+  'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content',
+]);
+
+const readJson = async (p) => JSON.parse(await readFile(p, 'utf8'));
+const tileValue = (v) => (v != null && typeof v === 'object' ? JSON.stringify(v) : v);
+
+function bboxOf(g) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  const walk = (c) => {
+    if (typeof c[0] === 'number') {
+      if (c[0] < b[0]) b[0] = c[0];
+      if (c[1] < b[1]) b[1] = c[1];
+      if (c[0] > b[2]) b[2] = c[0];
+      if (c[1] > b[3]) b[3] = c[1];
+    } else c.forEach(walk);
+  };
+  walk(g.coordinates);
+  return b.map((v) => Math.round(v * 1e4) / 1e4);
+}
+
+export async function build({ ifMissing = false } = {}) {
+  if (ifMissing && existsSync(path.join(OUT, 'index.json'))) return;
+  const t0 = Date.now();
+  const regions = Object.values(SOURCES).filter((s) => s.kind === 'region' && existsSync(path.join(DATA, s.id, 'summary.json'))).map((s) => s.id);
+  const layerSources = Object.values(SOURCES).filter((s) => s.kind === 'layer' && existsSync(path.join(DATA, s.outputs[0], 'index.json')));
+  const STAGE = path.join(DATA, '.tiles-staging');
+  await rm(STAGE, { recursive: true, force: true });
+  await mkdir(path.join(STAGE, 'lookup'), { recursive: true });
+
+  // ---- collect features per source layer, grouped by minimum zoom ----------------------------
+  const groups = new Map(); // `${layer}|${minzoom}` → features
+  const add = (layer, f, minzoom) => {
+    const k = `${layer}|${minzoom}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(f);
+  };
+  const counts = {};
+  for (const region of regions) {
+    const lookup = { main: [], wells: [] };
+    // layer sources first: which base features they replace (`supersedes`)
+    const extra = {};
+    const supersededBy = new Map();
+    for (const src of layerSources) {
+      const file = path.join(DATA, src.outputs[0], `${region}.geojson`);
+      if (!existsSync(file)) continue;
+      const fc = await readJson(file);
+      extra[src.target] = [...(extra[src.target] ?? []), ...fc.features.map((f) => ({ ...f, properties: { ...f.properties, src: src.id } }))];
+      for (const f of fc.features) for (const id of f.properties.supersedes ?? []) supersededBy.set(id, src.id);
+    }
+    for (const [layer, spec] of Object.entries(LAYERS)) {
+      const file = spec.file && path.join(DATA, region, `${spec.file}.geojson`);
+      const base = file && existsSync(file) ? (await readJson(file)).features : [];
+      for (const f of [...base, ...(extra[layer] ?? [])]) {
+        if (!f.geometry) continue;
+        const p = { ...f.properties, region };
+        if (supersededBy.has(p.id)) p.sup = supersededBy.get(p.id);
+        delete p.supersedes;
+        const props = {};
+        for (const [k, v] of Object.entries(p)) if (v != null && TILE_PROPS.has(k)) props[k] = tileValue(v);
+        add(layer, { type: 'Feature', geometry: f.geometry, properties: props }, spec.minzoom(p));
+        counts[layer] = (counts[layer] ?? 0) + 1;
+        if (!spec.noLookup) {
+          const lp = Object.fromEntries(Object.entries(p).filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+          lookup[spec.lookupFile ?? 'main'].push({ p: lp, b: bboxOf(f.geometry) });
+        }
+      }
+    }
+    // wells are most of the Norwegian/UK records – a separate file, loaded only for well searches/clicks
+    await writeFile(path.join(STAGE, 'lookup', `${region}.json`), JSON.stringify(lookup.main));
+    if (lookup.wells.length) await writeFile(path.join(STAGE, 'lookup', `${region}.wells.json`), JSON.stringify(lookup.wells));
+  }
+  log(`features: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+
+  // ---- tile -----------------------------------------------------------------------------------
+  const allIndexes = [...groups].map(([k, features]) => {
+    const [layer, minzoom] = k.split('|');
+    return {
+      layer,
+      archive: LAYERS[layer].archive ?? 'atlas',
+      minzoom: Number(minzoom),
+      vt: geojsonvt({ type: 'FeatureCollection', features }, { maxZoom: MAX_ZOOM, indexMaxZoom: 5, indexMaxPoints: 50000, tolerance: 3, extent: 4096, buffer: 64 }),
+    };
+  });
+  const archives = {};
+  const version = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+  for (const archive of [...new Set(allIndexes.map((i) => i.archive))]) {
+  const indexes = allIndexes.filter((i) => i.archive === archive);
+  const writer = new PMTilesWriter();
+  let maxTile = { bytes: 0 }, total = 0;
+  const visit = (z, x, y) => {
+    const byLayer = {};
+    let any = false;
+    for (const idx of indexes) {
+      const t = idx.vt.getTile(z, x, y);
+      if (!t || !t.features.length) continue;
+      any = true;
+      if (idx.minzoom > z) continue;
+      (byLayer[idx.layer] ??= { features: [] }).features.push(...t.features);
+    }
+    if (!any) return;
+    if (Object.keys(byLayer).length) {
+      const data = gzipSync(Buffer.from(vtpbf.fromGeojsonVt(byLayer, { version: 2, extent: 4096 })));
+      writer.addTile(z, x, y, data);
+      total++;
+      if (data.length > maxTile.bytes) maxTile = { bytes: data.length, z, x, y };
+      if (process.env.TILES_DEBUG && data.length > 300e3) {
+        const parts = Object.entries(byLayer).map(([l, t]) => `${l} ${Math.round(gzipSync(Buffer.from(vtpbf.fromGeojsonVt({ [l]: t }, { version: 2, extent: 4096 }))).length / 1e3)}k/${t.features.length}`);
+        log(`big tile ${z}/${x}/${y} ${Math.round(data.length / 1e3)} kB: ${parts.join(', ')}`);
+      }
+    }
+    if (z < MAX_ZOOM) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) visit(z + 1, x * 2 + dx, y * 2 + dy);
+  };
+  visit(0, 0, 0);
+
+  const res = await writer.write(path.join(STAGE, `${archive}.pmtiles`), {
+    minZoom: 0,
+    maxZoom: MAX_ZOOM,
+    metadata: {
+      name: 'Crude Atlas',
+      version,
+      attribution: 'Sodir · NSTA · ANP · Global Energy Monitor · OOGPs · OGIM',
+      vector_layers: [...new Set(indexes.map((i) => i.layer))].map((id) => ({ id, fields: {}, minzoom: 0, maxzoom: MAX_ZOOM })),
+    },
+  });
+  archives[archive] = { bytes: res.bytes, tiles: res.tiles, maxTileBytes: maxTile.bytes };
+  log(`${archive}.pmtiles ${(res.bytes / 1e6).toFixed(1)} MB, ${total} tiles (largest ${(maxTile.bytes / 1e3).toFixed(0)} kB at ${maxTile.z}/${maxTile.x}/${maxTile.y})`);
+  }
+  const lookupBytes = {};
+  for (const f of await readdir(path.join(STAGE, 'lookup'))) lookupBytes[f.replace(/\.json$/, '')] = (await stat(path.join(STAGE, 'lookup', f))).size;
+  await writeFile(path.join(STAGE, 'index.json'), JSON.stringify({
+    version,
+    generatedAt: new Date().toISOString(),
+    regions,
+    layerSources: layerSources.map((s) => s.id),
+    archives,
+    lookupBytes,
+    counts,
+  }, null, 1));
+  // swap into place
+  const old = path.join(DATA, '.tiles-old');
+  await rm(old, { recursive: true, force: true });
+  if (existsSync(OUT)) await rename(OUT, old);
+  await rename(STAGE, OUT);
+  await rm(old, { recursive: true, force: true });
+  log(`lookup ${(Object.values(lookupBytes).reduce((a, b) => a + b, 0) / 1e6).toFixed(1)} MB for ${regions.length} regions; ${Math.round((Date.now() - t0) / 1000)} s`);
+}
+
+if (isMain(import.meta.url)) {
+  build({ ifMissing: process.argv.includes('--if-missing') }).catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

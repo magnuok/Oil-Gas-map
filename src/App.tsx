@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './map/MapView';
-import type { SourceId } from './map/layers';
 import LayerControl from './components/LayerControl';
 import Overview from './components/Overview';
 import FeatureDetail from './components/FeatureDetail';
@@ -16,7 +15,8 @@ import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
 import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
 import { useIsMobile } from './lib/useMobile';
 import { useSheet } from './lib/sheet';
-import { invalidateExtras, loadExtraSources, type ExtraSource } from './lib/extras';
+import { loadExtraSources, type ExtraSource } from './lib/extras';
+import { loadLookup, loadTileIndex, lookupFeature, tilesUrl, type TileIndex } from './lib/tiles';
 import { invalidateData, loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
 import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
 
@@ -77,7 +77,7 @@ export default function App() {
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
-  const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number; zoom?: number } | null>(null);
+  const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number; zoom?: number; instant?: boolean } | null>(null);
   const [historyData, setHistoryData] = useState<HistoryFile | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [hist, setHist] = useState<HistoryState>(() => ({
@@ -107,10 +107,23 @@ export default function App() {
     loadExtraSources().then(setExtraSources).catch(() => setExtraSources([]));
   }, [dataVersion]);
   const activeExtras = useMemo(() => extraSources.filter((e) => layers.sources[e.id] !== false), [extraSources, layers.sources]);
+  const disabledSources = useMemo(() => extraSources.filter((e) => layers.sources[e.id] === false).map((e) => e.id), [extraSources, layers.sources]);
+  // vector tiles + lookup files (scripts/build-tiles.mjs); the version is part of every URL
+  const [tileIndex, setTileIndex] = useState<TileIndex | null>(null);
+  const [tilesMissing, setTilesMissing] = useState(false);
+  useEffect(() => {
+    loadTileIndex().then((t) => { setTileIndex(t); setTilesMissing(!t); });
+  }, [dataVersion]);
   const regionPicker = useRef<HTMLDetailsElement>(null);
   const index = useRef(new Map<string, GeoJSON.Feature>());
   const [, setIndexVersion] = useState(0);
   const pendingFly = useRef<string | null>(selectedId);
+  /** props of the feature last clicked on the map – shown until the lookup with all properties is in */
+  const clicked = useRef<BaseProps | null>(null);
+  // The lookup (properties + bbox of every feature, no geometry) is only fetched when something needs
+  // it: search, a selected feature, a shared link, the companies tab. Wells have a file of their own.
+  const [lookupWanted, setLookupWanted] = useState(() => !!selectedId);
+  const [wellsWanted, setWellsWanted] = useState(() => !!selectedId?.includes('-wellbore-'));
 
   /** Changing the selected coverage invalidates features and selections from the old map sources. */
   const setRegionSelection = useCallback((ids: string[]) => {
@@ -162,11 +175,20 @@ export default function App() {
     Promise.all(regions.map((id) => loadSummary(id)))
       .then((files) => { if (active) setSummary(mergeSummaries(files, ALL_REGION_IDS.every((id) => regions.includes(id)) ? 'Whole world' : undefined)); })
       .catch((error) => { console.error('Unable to load regional summaries', error); if (active) setSummary(null); });
+    return () => { active = false; };
+  }, [regionKey, dataVersion]);
+
+  // company files (equity per field) are only needed for the Companies tab
+  const companiesWanted = tab === 'companies';
+  useEffect(() => {
+    if (!companiesWanted) return;
+    let active = true;
     Promise.all(regions.map((id) => loadCompanies(id)))
       .then((files) => { if (active) setCompanies(mergeCompanies(files)); })
       .catch((error) => { console.error('Unable to load regional companies', error); if (active) setCompanies(null); });
     return () => { active = false; };
-  }, [regionKey, dataVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regionKey, dataVersion, companiesWanted]);
 
   useEffect(() => {
     loadCountries()
@@ -180,7 +202,6 @@ export default function App() {
 
   const onDataRefreshed = useCallback((sources: string[]) => {
     invalidateData();
-    invalidateExtras();
     if (sources.includes('history')) setHistoryData(null);
     setDataVersion((v) => v + 1);
   }, []);
@@ -291,18 +312,29 @@ export default function App() {
     if (next === 'history' && historyData) setFlyTo({ bbox: WORLD_BBOX, key: Date.now() });
   };
 
-  const onData = useCallback((s: SourceId, fc: GeoJSON.FeatureCollection) => {
-    if (s === 'fieldpoints') return; // same ids as fields
-    for (const f of fc.features) if (f.properties?.id) index.current.set(f.properties.id, f);
-    setIndexVersion((v) => v + 1);
-    if (pendingFly.current && index.current.has(pendingFly.current)) {
-      const f = index.current.get(pendingFly.current)!;
-      pendingFly.current = null;
-      setFlyTo({ bbox: bbox(f.geometry), key: Date.now() });
-    }
-  }, []);
+  useEffect(() => {
+    if (tab === 'companies' || selectedId) setLookupWanted(true);
+    if (selectedId?.includes('-wellbore-')) setWellsWanted(true);
+  }, [tab, selectedId]);
+  useEffect(() => {
+    if (!tileIndex || !lookupWanted) return;
+    let stale = false;
+    const parts = regions.flatMap((r) => [loadLookup(tileIndex, r), ...(wellsWanted ? [loadLookup(tileIndex, r, true)] : [])]);
+    Promise.all(parts).then((lists) => {
+      if (stale) return;
+      for (const list of lists) for (const rec of list) index.current.set(rec.p.id, lookupFeature(rec));
+      setIndexVersion((v) => v + 1);
+      if (pendingFly.current && index.current.has(pendingFly.current)) {
+        const f = index.current.get(pendingFly.current)!;
+        pendingFly.current = null;
+        setFlyTo({ bbox: bbox(f.geometry), key: Date.now(), instant: true });
+      }
+    });
+    return () => { stale = true; };
+  }, [tileIndex, lookupWanted, wellsWanted, regionKey]);
 
   const select = useCallback((p: BaseProps | null) => {
+    clicked.current = p;
     setSelectedId(p?.id ?? null);
     if (p) setPanelOpen(true);
   }, []);
@@ -359,7 +391,9 @@ export default function App() {
     [companies, setPanelOpen, limitSheet],
   );
 
-  const selected = selectedId ? (index.current.get(selectedId)?.properties as BaseProps | undefined) : undefined;
+  const selected = selectedId
+    ? ((index.current.get(selectedId)?.properties as BaseProps | undefined) ?? (clicked.current?.id === selectedId ? clicked.current : undefined))
+    : undefined;
 
   const setMode = useCallback((mode: MapMode) => setLayers((l) => ({ ...l, mode })), []);
   /** World sub-layer changes also switch the map mode so the result is visible (and infrastructure is not drowned). */
@@ -431,12 +465,13 @@ export default function App() {
       <MapView
         regions={regions}
         extras={activeExtras}
+        disabledSources={disabledSources}
+        tilesUrl={{ atlas: tileIndex ? tilesUrl(tileIndex) : null, wells: tileIndex ? tilesUrl(tileIndex, 'wells') : null }}
         layers={layers}
         selectedId={selectedId}
         onSelect={select}
         onPickCountry={(code) => pickCountry(code)}
         selectedCountry={tab === 'countries' ? countryCode : null}
-        onData={onData}
         flyTo={flyTo}
         onHover={setHover}
         companyShares={companyShares}
@@ -445,6 +480,12 @@ export default function App() {
         dataVersion={dataVersion}
         bottomInset={mobile ? sheet.height : 0}
       />
+
+      {tilesMissing && (
+        <div className="tiles-missing" role="status">
+          Map data not built yet – run <code>npm run data:tiles</code> (the deploy workflow does this automatically).
+        </div>
+      )}
 
       <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}`}>
         {mobile && (
@@ -500,7 +541,16 @@ export default function App() {
               })}
             </div>
           </details>
-          <Search index={index.current} onPick={pick} onFocus={mobile ? () => ensureSheet('full') : undefined} />
+          <Search
+            index={index.current}
+            hiddenSources={disabledSources}
+            onPick={pick}
+            onFocus={() => {
+              setLookupWanted(true);
+              if (layers.visible.wellbores) setWellsWanted(true);
+              if (mobile) ensureSheet('full');
+            }}
+          />
           <div className="tabs" role="tablist">
             <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => openTab('overview')}>Overview</button>
             <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => openTab('companies')}>Companies</button>

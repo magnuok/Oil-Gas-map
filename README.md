@@ -58,8 +58,33 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 ## Run
 ```bash
 npm install
-npm run dev
+npm run dev        # builds the vector tiles first if public/data/tiles is missing (~30 s)
 ```
+
+## How the app loads data (built for phones)
+The snapshots in `public/data/<region>/` are the source of truth, but the app does not download them.
+`scripts/build-tiles.mjs` turns them, plus the layer sources in `public/data/extra/`, into:
+
+| File | What | When the app fetches it |
+|---|---|---|
+| `tiles/atlas.pmtiles` | vector tiles of every layer of every region (fields, bubbles, discoveries, facilities, pipelines, licences, grid, flares), zoom 0–10 | only the tiles in view, via HTTP range requests (PMTiles) – typically 100–400 kB per view, whatever the number of regions |
+| `tiles/wells.pmtiles` | wellbores | only while the Wellbores layer is on |
+| `tiles/lookup/<region>.json` (+ `.wells.json`) | properties + bounding box of every feature, no geometry | on demand: search, a selected feature or shared link, the Companies tab |
+| `tiles/index.json` | data version (part of every URL above), sizes | at start-up (1 kB) |
+| `<region>/fields/<id>.json`, `summary.json`, `companies.json` | production series, region overview, equity | when a field is opened / always / Companies tab |
+
+Region selection and switching layer sources on/off are map filters, not downloads. Features get a minimum
+zoom by importance (refineries from zoom 0, compressor stations and subsea templates from 5, wells from 7),
+which keeps low-zoom tiles small (largest ~240 kB). Measured with an iPhone profile: whole world at start
+≈ 350 kB of data, Norway ≈ 420 kB (before: 7.4 MB compressed / 44 MB parsed for the whole world).
+
+A service worker (`public/sw.js`, production builds only) keeps tile ranges and data files the phone has
+already fetched, capped at 1 500 tile ranges + 400 files, oldest first; nothing is downloaded ahead of time.
+A new data build has a new version, so cached tiles are never mixed with newer data and old ones are dropped.
+
+The tiles are build output (`.gitignore`): the deploy workflow runs `npm run data:tiles`, and `build.mjs`
+rebuilds them after every successful source refresh (`--no-tiles` to skip). The writer is pure JavaScript
+(`geojson-vt` + `vt-pbf` + `scripts/pmtiles-writer.mjs`), so it runs on Windows, macOS, Linux and CI alike.
 The data snapshots in `public/data/` are committed, so the app works straight after cloning and the
 GitHub Pages deployment (`.github/workflows/deploy.yml`, on every push to `main`) ships exactly the data that
 is in the repository. Nothing refreshes automatically: rebuild a source locally when you want newer figures,
@@ -80,6 +105,7 @@ npm run data:build national      # groups: national (no uk br), gem (all GEM reg
 npm run data:build uk -- --force # accept a snapshot that fails the sanity checks (see below)
 npm run data:index               # rebuild public/data/manifest.json from the snapshots on disk
 npm run data:remove ogim         # delete a source's published files + manifest entry (after enabled: false)
+npm run data:tiles               # rebuild the vector tiles + lookups from what is in public/data
 npm run fetch:no                 # the old fetch:* names still work and route through build.mjs
 ```
 How a refresh works (`scripts/build.mjs`):
@@ -120,6 +146,9 @@ done locally and committed.
 ```
 scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Data tab)
 scripts/sources.mjs       registry of all data sources – add/remove/enable here (kinds: region, layer, global)
+scripts/build-tiles.mjs   snapshots + layer sources → tiles/atlas.pmtiles, wells.pmtiles, lookup/<region>.json
+scripts/pmtiles-writer.mjs minimal PMTiles v3 writer (gzip tiles, leaf directories)
+public/sw.js              service worker: caches tile ranges + data files within a fixed budget
 scripts/remote-sqlite.mjs read tables of a remote SQLite/GeoPackage with HTTP range requests (OGIM, 3.8 GB)
 scripts/fetch-ogim.mjs    OGIM → supplementary layers extra/ogim (plants, terminals, platforms) and extra/flaring
 scripts/fetch-anp.mjs     ANP (Brazil) → region snapshot br

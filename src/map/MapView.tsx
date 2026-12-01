@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
-import maplibregl, { type FilterSpecification, type GeoJSONSource, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
+import maplibregl, { type FilterSpecification, type GeoJSONSource, type LayerSpecification, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { BASEMAPS, EXTRA_ONLY_SOURCES, INTERACTIVE_LAYERS, LAYER_SOURCES, SOURCES, buildLayers, type SourceId } from './layers';
-import { loadExtra, mergeExtras, type ExtraSource } from '../lib/extras';
-import { loadCountries, loadCountryOutlines, loadGeojson, loadTrade } from '../lib/data';
+import { BASEMAPS, INTERACTIVE_LAYERS, SOURCES, buildLayers, type SourceId } from './layers';
+import type { ExtraSource } from '../lib/extras';
+import { registerPmtiles } from '../lib/tiles';
+import { loadCountries, loadCountryOutlines, loadTrade } from '../lib/data';
 import { countryMetric } from '../lib/energy';
-import type { BaseProps, HistoryFile, HistoryFuel, LayerId, LayerState, CountriesFile } from '../types';
+import type { BaseProps, HistoryFile, HistoryFuel, LayerState, CountriesFile } from '../types';
 import { REGIONS, regionById } from '../config/regions';
 import { addFacilityIcons } from './icons';
 import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFlowArrowIcons, buildCountriesData, buildFlowsData, buildWorldLayers, type CountryFeatureProps, type FlowFeatureProps } from './world';
@@ -22,8 +23,12 @@ export interface MapHistory {
 
 interface Props {
   regions: string[];
-  /** supplementary layer sources that are switched on (merged into their target source) */
+  /** supplementary layer sources that are switched on (credits; their features are in the tiles) */
   extras: ExtraSource[];
+  /** layer sources the user switched off – their features are filtered out */
+  disabledSources: string[];
+  /** pmtiles:// URLs of the vector tiles (null until tiles/index.json is loaded); wells = wellbores only */
+  tilesUrl: { atlas: string | null; wells: string | null };
   layers: LayerState;
   selectedId: string | null;
   onSelect: (p: BaseProps | null) => void;
@@ -31,9 +36,7 @@ interface Props {
   onPickCountry: (code: string) => void;
   /** ISO3 of the country highlighted on the choropleth */
   selectedCountry: string | null;
-  /** registers all loaded features (for search + fly-to) */
-  onData: (source: SourceId, fc: GeoJSON.FeatureCollection) => void;
-  flyTo: { bbox: [number, number, number, number]; key: number; zoom?: number } | null;
+  flyTo: { bbox: [number, number, number, number]; key: number; zoom?: number; instant?: boolean } | null;
   onHover: (info: { name: string; sub: string; x: number; y: number } | null) => void;
   /** field id → company share (0–100) when a company is in focus */
   companyShares: Record<string, number> | null;
@@ -62,7 +65,7 @@ const BLANK: StyleSpecification = {
 const styleFor = (b: LayerState['basemap']) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
 
-export default function MapView({ regions, extras, layers, selectedId, onSelect, onPickCountry, selectedCountry, onData, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
+export default function MapView({ regions, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
@@ -72,13 +75,16 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
   const extrasRef = useRef(extras);
   extrasRef.current = extras;
   const extrasKey = extras.map((e) => e.id).join(',');
+  const scopeRef = useRef({ disabled: disabledSources, active: extras.map((e) => e.id) });
+  scopeRef.current = { disabled: disabledSources, active: extras.map((e) => e.id) };
+  const tilesUrlRef = useRef(tilesUrl);
+  tilesUrlRef.current = tilesUrl;
   const attributionRef = useRef<maplibregl.AttributionControl | null>(null);
-  const loaded = useRef(new Map<SourceId, GeoJSON.FeatureCollection>());
   const layersRef = useRef(layers);
   layersRef.current = layers;
   const historyRef = useRef(history);
   historyRef.current = history;
-  const selectedRef = useRef<{ source: string; id: string } | null>(null);
+  const selectedRef = useRef<{ sourceLayer: string; id: string } | null>(null);
   const selIdRef = useRef(selectedId);
   selIdRef.current = selectedId;
   const selCountryRef = useRef(selectedCountry);
@@ -86,8 +92,8 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
   const appliedCountry = useRef<string | null>(null);
   const sharesRef = useRef(companyShares);
   sharesRef.current = companyShares;
-  const cb = useRef({ onSelect, onData, onHover, onPickCountry, onPickEvent });
-  cb.current = { onSelect, onData, onHover, onPickCountry, onPickEvent };
+  const cb = useRef({ onSelect, onHover, onPickCountry, onPickEvent });
+  cb.current = { onSelect, onHover, onPickCountry, onPickEvent };
   // world layer data (independent of the region, so it survives map re-creation)
   const worldCountries = useRef<{ polygons: GeoJSON.FeatureCollection; labels: GeoJSON.FeatureCollection; energy: CountriesFile } | null>(null);
   const worldFlowsFuel = useRef<string | null>(null);
@@ -109,8 +115,7 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
       ] as [number, number, number, number],
       [...regionConfigs[0].bbox] as [number, number, number, number],
     );
-    // a new region means a new data snapshot – drop everything cached for the previous one
-    loaded.current.clear();
+    registerPmtiles();
     selectedRef.current = null;
     appliedCountry.current = null;
     appliedShares.current = {};
@@ -154,15 +159,15 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     // hover
     let hovered: MapGeoJSONFeature | null = null;
     const clearHover = () => {
-      if (hovered?.id != null) map.setFeatureState({ source: hovered.source, id: hovered.id }, { hover: false });
+      if (hovered?.id != null) map.setFeatureState({ source: hovered.source, sourceLayer: hovered.sourceLayer, id: hovered.id }, { hover: false });
       hovered = null;
     };
     map.on('mousemove', (e) => {
       const f = pick(map, e.point);
-      if (f?.id !== hovered?.id || f?.source !== hovered?.source) {
+      if (f?.id !== hovered?.id || f?.source !== hovered?.source || f?.sourceLayer !== hovered?.sourceLayer) {
         clearHover();
         if (f && f.id != null) {
-          map.setFeatureState({ source: f.source, id: f.id }, { hover: true });
+          map.setFeatureState({ source: f.source, sourceLayer: f.sourceLayer, id: f.id }, { hover: true });
           hovered = f;
         }
       }
@@ -201,6 +206,8 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     if (attributionRef.current) map.removeControl(attributionRef.current);
     attributionRef.current = new maplibregl.AttributionControl({ compact: true, customAttribution: [...new Set(credits)].join(' · ') });
     map.addControl(attributionRef.current);
+    // the credit list is long: start collapsed (the ⓘ button opens it) instead of covering the map
+    requestAnimationFrame(() => map.getContainer().querySelector('.maplibregl-ctrl-attrib.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'));
   }
 
   /** (Re)creates all sources & layers – called on style load and on layer state changes. */
@@ -213,24 +220,11 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     // the timeline replaces the present-day world layers with its own bubbles
     const showWorld = state.mode !== 'regions' && !history;
 
-    // sources needed by visible layers
-    const needed = new Set<SourceId>();
-    (Object.keys(state.visible) as LayerId[]).forEach((l) => state.visible[l] && needed.add(LAYER_SOURCES[l]));
-    needed.add('fields');
-    needed.add('facilities');
-    if (sharesRef.current) needed.add('fieldpoints');
-
-    for (const s of needed) {
-      if (!map.getSource(s)) {
-        map.addSource(s, {
-          type: 'geojson',
-          data: loaded.current.get(s) ?? { type: 'FeatureCollection', features: [] },
-          promoteId: 'id',
-          ...(s === 'wellbores' ? { buffer: 32 } : {}),
-        });
-        if (!loaded.current.has(s)) loadSource(map, s);
-      }
-    }
+    // one vector source holds every infrastructure layer of every region (see scripts/build-tiles.mjs);
+    // the wellbores have their own archive, only added (and downloaded) while that layer is on
+    const urls = tilesUrlRef.current;
+    if (!map.getSource(ATLAS) && urls.atlas) map.addSource(ATLAS, { type: 'vector', url: urls.atlas, promoteId: 'id' });
+    if (!map.getSource(ATLAS_WELLS) && urls.wells && state.visible.wellbores) map.addSource(ATLAS_WELLS, { type: 'vector', url: urls.wells, promoteId: 'id' });
 
     // Remove + re-add our layers so paint/filter updates apply (cheap: geojson sources stay).
     if (showWorld) syncWorldSources(map);
@@ -242,7 +236,7 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     // world layers go underneath the regional data, the timeline on top
     const allSpecs = [
       ...worldSpecs.map((layer) => ({ group: 'world' as const, layer })),
-      ...(showRegions ? specs : []),
+      ...(showRegions ? specs.map(({ group, layer }) => ({ group, layer: toAtlas(layer) })) : []),
       ...historySpecs.map((layer) => ({ group: 'history' as const, layer })),
     ];
     for (const { group, layer } of allSpecs) {
@@ -260,28 +254,22 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     applyShares(map);
   }
 
-  /** Fetches one source for the selected regions and pushes it into the map. */
-  function loadSource(map: MLMap, s: SourceId) {
-    const regionIds = regionIdsRef.current;
-    const key = extrasRef.current.map((e) => e.id).join(',');
-    const base = EXTRA_ONLY_SOURCES.has(s) ? [] : regionIds.map((id) => loadGeojson(id, SOURCES[s]));
-    // supplementary layer sources for this map source, only for the regions they cover
-    const extra = extrasRef.current
-      .filter((e) => e.target === SOURCES[s])
-      .flatMap((e) => regionIds.filter((r) => e.regions.includes(r)).map((r) => loadExtra(e.id, r)));
-    Promise.all([Promise.all(base), Promise.all(extra)]).then(([collections, extraCollections]) => {
-      // the region (and thus the map) or the set of sources may have changed while this request was in flight
-      if (mapRef.current !== map || key !== extrasRef.current.map((e) => e.id).join(',')) return;
-      const fc: GeoJSON.FeatureCollection = {
-        type: 'FeatureCollection',
-        features: mergeExtras(collections.flatMap((c) => c.features), extraCollections.flatMap((c) => c.features)),
-      };
-      loaded.current.set(s, fc);
-      (map.getSource(s) as GeoJSONSource | undefined)?.setData(fc);
-      cb.current.onData(s, fc);
-      applySelected(map);
-      applyShares(map);
-    }).catch((error) => console.error(`Unable to load ${s} for ${regionIds.join(', ')}`, error));
+  /**
+   * Layer specs from layers.ts name a GeoJSON-style source ("fields", "facilities" …); here they read
+   * the matching source layer of the vector tiles, limited to the selected regions and to the layer
+   * sources that are switched on.
+   */
+  function toAtlas<T extends LayerSpecification>(layer: T): T {
+    const src = (layer as { source?: string }).source as SourceId | undefined;
+    if (!src || !(src in SOURCES)) return layer;
+    const { disabled, active } = scopeRef.current;
+    const scope: unknown[] = ['all', ['in', ['get', 'region'], ['literal', regionIdsRef.current]]];
+    if (disabled.length) scope.push(['!', ['in', ['coalesce', ['get', 'src'], ''], ['literal', disabled]]]);
+    // a feature replaced by a layer source that is on (e.g. an unnamed satellite platform)
+    scope.push(['!', ['in', ['coalesce', ['get', 'sup'], ''], ['literal', active]]]);
+    const own = (layer as { filter?: unknown }).filter;
+    if (own) scope.push(own);
+    return { ...layer, source: sourceOf(src), 'source-layer': src, filter: scope as FilterSpecification } as T;
   }
 
   /** History sources: one bubble per country for the selected year and the storyline markers up to it. */
@@ -300,7 +288,8 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     syncHistorySources(map, history);
     const specs = buildLayers(layersRef.current, !!sharesRef.current, { year: history.year, present: history.data.to });
     for (const { layer } of specs) {
-      if (map.getLayer(layer.id) && 'filter' in layer) map.setFilter(layer.id, layer.filter as FilterSpecification);
+      const l = toAtlas(layer);
+      if (map.getLayer(l.id) && 'filter' in l) map.setFilter(l.id, l.filter as FilterSpecification);
     }
   }
 
@@ -371,10 +360,10 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
   const appliedShares = useRef<Record<string, number>>({});
   function applyShares(map: MLMap) {
     const next = sharesRef.current ?? {};
-    for (const src of ['fields', 'fieldpoints'] as const) {
-      if (!map.getSource(src)) continue;
-      for (const id of Object.keys(appliedShares.current)) if (!(id in next)) map.setFeatureState({ source: src, id }, { cshare: 0 });
-      for (const [id, v] of Object.entries(next)) map.setFeatureState({ source: src, id }, { cshare: v });
+    if (!map.getSource(ATLAS)) return;
+    for (const sourceLayer of ['fields', 'fieldpoints'] as const) {
+      for (const id of Object.keys(appliedShares.current)) if (!(id in next)) map.setFeatureState({ source: ATLAS, sourceLayer, id }, { cshare: 0 });
+      for (const [id, v] of Object.entries(next)) map.setFeatureState({ source: ATLAS, sourceLayer, id }, { cshare: v });
     }
     appliedShares.current = next;
   }
@@ -386,17 +375,21 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
       appliedCountry.current = selCountryRef.current;
     }
     const prev = selectedRef.current;
-    if (prev && map.getSource(prev.source)) map.setFeatureState(prev, { selected: false });
-    if (prev && prev.source === 'fields' && map.getSource('fieldpoints')) map.setFeatureState({ source: 'fieldpoints', id: prev.id }, { selected: false });
+    const hasAtlas = !!map.getSource(ATLAS);
+    if (prev && map.getSource(sourceOf(prev.sourceLayer))) {
+      map.setFeatureState({ source: sourceOf(prev.sourceLayer), sourceLayer: prev.sourceLayer, id: prev.id }, { selected: false });
+      if (prev.sourceLayer === 'fields') map.setFeatureState({ source: ATLAS, sourceLayer: 'fieldpoints', id: prev.id }, { selected: false });
+    }
     selectedRef.current = null;
     const selectedId = selIdRef.current;
-    if (!selectedId) return;
-    const kind = selectedId.split('-')[1];
-    const source = kindToSource[kind];
-    if (source && map.getSource(source)) {
-      map.setFeatureState({ source, id: selectedId }, { selected: true });
-      if (source === 'fields' && map.getSource('fieldpoints')) map.setFeatureState({ source: 'fieldpoints', id: selectedId }, { selected: true });
-      selectedRef.current = { source, id: selectedId };
+    if (!selectedId || !hasAtlas) return;
+    // ids look like "<region>-<kind>-…"; OGIM / flaring ids are "ogim-…" / "flare-…"
+    const kind = selectedId.startsWith('ogim-') ? 'facility' : selectedId.startsWith('flare-') ? 'flare' : selectedId.split('-')[1];
+    const sourceLayer = kindToSource[kind];
+    if (sourceLayer && map.getSource(sourceOf(sourceLayer))) {
+      map.setFeatureState({ source: sourceOf(sourceLayer), sourceLayer, id: selectedId }, { selected: true });
+      if (sourceLayer === 'fields') map.setFeatureState({ source: ATLAS, sourceLayer: 'fieldpoints', id: selectedId }, { selected: true });
+      selectedRef.current = { sourceLayer, id: selectedId };
     }
   }
 
@@ -433,30 +426,32 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedCountry]);
 
-  // a layer source was switched on/off: reload the map sources it feeds and update the credits
-  const firstExtras = useRef(true);
+  // a layer source was switched on/off: new filters and credits (the features are already in the tiles)
+  const scopeKey = `${extrasKey}|${disabledSources.join(',')}`;
+  const firstScope = useRef(true);
   useEffect(() => {
     const map = mapRef.current;
-    if (firstExtras.current) { firstExtras.current = false; if (!extrasKey) return; }
+    if (firstScope.current) { firstScope.current = false; return; }
     if (!map) return;
     setAttribution(map);
-    for (const s of Object.keys(SOURCES) as SourceId[]) {
-      if (map.getSource(s)) { loaded.current.delete(s); loadSource(map, s); }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [extrasKey]);
-
-  // a snapshot was rebuilt: re-fetch every source already on the map, and let the world/trade layers reload lazily
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || dataVersion === 0) return;
-    loaded.current.clear();
-    worldCountries.current = null;
-    worldFlowsFuel.current = null;
-    for (const s of Object.keys(SOURCES) as SourceId[]) if (map.getSource(s)) loadSource(map, s);
     if (styleReady.current) syncLayers(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataVersion]);
+  }, [scopeKey]);
+
+  // new tiles (first load or a rebuilt snapshot): swap the vector source; world/trade layers reload lazily
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (dataVersion) { worldCountries.current = null; worldFlowsFuel.current = null; }
+    if (!styleReady.current) return;
+    for (const src of [ATLAS, ATLAS_WELLS]) {
+      if (!map.getSource(src)) continue;
+      for (const l of map.getStyle().layers ?? []) if ((l as { source?: string }).source === src) map.removeLayer(l.id);
+      map.removeSource(src);
+    }
+    syncLayers(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tilesUrl.atlas, tilesUrl.wells, dataVersion]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -465,12 +460,19 @@ export default function MapView({ regions, extras, layers, selectedId, onSelect,
     const desktop = window.innerWidth > 800;
     const bottom = desktop ? 80 : Math.min(insetRef.current + 30, window.innerHeight - 140);
     const pad = { top: desktop ? 80 : 70, bottom, left: desktop ? 440 : 30, right: desktop ? 80 : 30 };
-    if (w === e && s === n) map.flyTo({ center: [w, s], zoom: flyTo.zoom ?? Math.max(map.getZoom(), 10), padding: pad, duration: 1200 });
-    else map.fitBounds([w, s, e, n], { padding: pad, maxZoom: 11, duration: 1200 });
+    // shared links jump straight there: an animated flight loads tiles for every zoom level on the way
+    const duration = flyTo.instant ? 0 : 1200;
+    if (w === e && s === n) map.flyTo({ center: [w, s], zoom: flyTo.zoom ?? Math.max(map.getZoom(), 10), padding: pad, duration });
+    else map.fitBounds([w, s, e, n], { padding: pad, maxZoom: 11, duration });
   }, [flyTo]);
 
   return <div ref={ref} className="map" />;
 }
+
+/** Vector sources (scripts/build-tiles.mjs): every infrastructure layer, and the wellbores apart. */
+const ATLAS = 'atlas';
+const ATLAS_WELLS = 'atlas-wells';
+const sourceOf = (sourceLayer: string) => (sourceLayer === 'wellbores' ? ATLAS_WELLS : ATLAS);
 
 const kindToSource: Record<string, SourceId> = {
   field: 'fields',
@@ -501,8 +503,19 @@ function pick(map: MLMap, point: maplibregl.Point, include: (layerId: string) =>
 
 /** Bubbles (fieldpoints) carry a subset of field props – treat them as fields. */
 function asProps(f: MapGeoJSONFeature): BaseProps {
-  const p = f.properties as BaseProps;
-  return f.source === 'fieldpoints' ? { ...p, kind: 'field' } : p;
+  // vector tiles store arrays/objects as JSON strings
+  const p = Object.fromEntries(
+    Object.entries(f.properties).map(([k, v]) => [k, typeof v === 'string' && (v.startsWith('[') || v.startsWith('{')) ? safeJson(v) : v]),
+  ) as BaseProps;
+  return f.sourceLayer === 'fieldpoints' ? { ...p, kind: 'field' } : p;
+}
+
+function safeJson(v: string): unknown {
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
 }
 
 const twh = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v).toLocaleString('en')} TWh`);
@@ -544,7 +557,7 @@ function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub
   let sub = kindLabel[p.kind] ?? p.kind;
   if (p.kind === 'field' && typeof p.oe12 === 'number' && p.oe12 > 0) sub += ` · ${p.oe12.toFixed(2)} MSm³ o.e. last 12 mo`;
   else if (p.kind === 'facility') sub += ` · ${String(p.type ?? '').toLowerCase()}`;
-  else if (p.kind === 'flare') sub = `Gas flaring · ${Number(p.latest ?? 0).toFixed(1)} million m³ in ${Number(p.from) + JSON.parse(String(p.vols ?? '[]')).length - 1}`;
+  else if (p.kind === 'flare') sub = `Gas flaring · ${Number(p.latest ?? 0).toFixed(1)} million m³ in ${Number(p.from) + (Array.isArray(p.vols) ? p.vols.length : 1) - 1}`;
   else if (p.kind === 'pipeline') sub += ` · ${p.medium ?? ''} ${p.dimension ? `${p.dimension}"` : ''}`;
   else if (p.status) sub += ` · ${String(p.status).toLowerCase()}`;
   return { name: p.name, sub };

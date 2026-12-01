@@ -24,6 +24,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # vector tiles + lookup files from the committed snapshots (build output, not in git)
+      - run: npm run data:tiles
       # The site is served from https://<owner>.github.io/<repo>/, so assets and data need that prefix
       - run: npm run build
         env:

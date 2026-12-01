@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { BaseProps } from '../types';
 
-const ORDER: Record<string, number> = { field: 0, facility: 1, discovery: 2, pipeline: 3, licence: 4, wellbore: 5 };
+const ORDER: Record<string, number> = { field: 0, facility: 1, discovery: 2, pipeline: 3, licence: 4, flare: 5, wellbore: 6 };
 const LABEL: Record<string, string> = {
   field: 'Field',
   facility: 'Facility',
@@ -9,9 +9,10 @@ const LABEL: Record<string, string> = {
   pipeline: 'Pipeline',
   licence: 'Licence',
   wellbore: 'Wellbore',
+  flare: 'Gas flaring',
 };
 
-export default function Search({ index, onPick, onFocus }: { index: Map<string, GeoJSON.Feature>; onPick: (id: string) => void; onFocus?: () => void }) {
+export default function Search({ index, hiddenSources = [], onPick, onFocus }: { index: Map<string, GeoJSON.Feature>; hiddenSources?: string[]; onPick: (id: string) => void; onFocus?: () => void }) {
   const [q, setQ] = useState('');
   const [focus, setFocus] = useState(false);
 
@@ -21,13 +22,15 @@ export default function Search({ index, onPick, onFocus }: { index: Map<string, 
     const out: { p: BaseProps; score: number }[] = [];
     for (const f of index.values()) {
       const p = f.properties as BaseProps;
+      if (p.src && hiddenSources.includes(String(p.src))) continue;
       const n = String(p.name ?? '').toLowerCase();
       const i = n.indexOf(s);
       if (i < 0) continue;
       out.push({ p, score: (i === 0 ? 0 : 10) + (ORDER[p.kind] ?? 9) + (p.active === false ? 5 : 0) + n.length / 100 });
     }
     return out.sort((a, b) => a.score - b.score).slice(0, 12).map((x) => x.p);
-  }, [q, index]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, index, index.size, hiddenSources.join(',')]);
 
   const choose = (id: string) => {
     onPick(id);
