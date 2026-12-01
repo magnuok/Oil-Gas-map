@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-01T17:37:50.110Z",
+ "generatedAt": "2026-12-01T22:12:34.067Z",
  "sources": {
   "no": {
    "id": "no",
@@ -185,20 +185,20 @@
    "group": "gem",
    "staleAfterDays": 180,
    "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
-   "fetchedAt": "2026-11-28T20:19:01.353Z",
+   "fetchedAt": "2026-12-01T22:07:10.425Z",
    "productionCutoff": "2025",
    "counts": {
-    "fields": 2186,
-    "producingFields": 2124,
+    "fields": 1985,
+    "producingFields": 1962,
     "discoveries": 0,
-    "facilities": 1398,
+    "facilities": 0,
     "pipelines": 723,
     "wellbores": 0
    },
-   "bytes": 11555722,
-   "files": 2193,
-   "builtAt": "2026-11-28T20:19:01.353Z",
-   "durationS": null
+   "bytes": 10262237,
+   "files": 1992,
+   "builtAt": "2026-12-01T22:07:10.656Z",
+   "durationS": 3
   },
   "mx": {
    "id": "mx",
@@ -299,21 +299,21 @@
    "licence": "CC BY 4.0",
    "attribution": "OGIM v3.1, Environmental Defense Fund / MethaneSAT",
    "url": "https://zenodo.org/records/24505991",
-   "fetchedAt": "2026-12-01T17:30:15.004Z",
+   "fetchedAt": "2026-12-01T22:07:13.293Z",
    "productionCutoff": null,
    "counts": {
-    "facilities": 16733,
+    "facilities": 15385,
     "refinery": 656,
     "lng": 333,
     "gasplant": 3553,
     "terminal": 3545,
-    "fixed": 3005,
+    "fixed": 1707,
     "ship": 64,
     "compressor": 5526,
-    "floater": 51
+    "floater": 1
    },
-   "bytes": 6092931,
-   "files": 14,
+   "bytes": 5579178,
+   "files": 15,
    "regions": [
     "af",
     "asia",
@@ -322,6 +322,7 @@
     "ca",
     "cis",
     "eu",
+    "gom",
     "me",
     "mx",
     "no",
@@ -329,8 +330,8 @@
     "uk",
     "us"
    ],
-   "builtAt": "2026-12-01T17:30:15.014Z",
-   "durationS": 2
+   "builtAt": "2026-12-01T22:07:13.300Z",
+   "durationS": 3
   },
   "flaring": {
    "id": "flaring",
@@ -343,13 +344,13 @@
    "licence": "CC BY 4.0",
    "attribution": "VIIRS Nightfire flare volumes (Colorado School of Mines EOG), compiled in OGIM v3.1",
    "url": "https://zenodo.org/records/24505991",
-   "fetchedAt": "2026-12-01T17:30:15.933Z",
+   "fetchedAt": "2026-12-01T22:07:14.314Z",
    "productionCutoff": null,
    "counts": {
     "sites": 10731
    },
-   "bytes": 3739301,
-   "files": 14,
+   "bytes": 3739355,
+   "files": 15,
    "regions": [
     "af",
     "asia",
@@ -358,6 +359,7 @@
     "ca",
     "cis",
     "eu",
+    "gom",
     "me",
     "mx",
     "no",
@@ -365,7 +367,7 @@
     "uk",
     "us"
    ],
-   "builtAt": "2026-12-01T17:30:15.940Z",
+   "builtAt": "2026-12-01T22:07:14.319Z",
    "durationS": 1
   },
   "countries": {
@@ -420,6 +422,28 @@
    "files": 1,
    "builtAt": "2026-11-28T21:08:11.077Z",
    "durationS": null
+  },
+  "gom": {
+   "id": "gom",
+   "label": "USA – Gulf of America federal offshore – BOEM/BSEE",
+   "kind": "region",
+   "group": "national",
+   "staleAfterDays": 60,
+   "note": "Monthly production per well completion since 1947 (~50 OGOR-A files, cached in .cache/boem). Rebuild the \"us\" GEM region and the layers afterwards so the Gulf is not shown twice.",
+   "fetchedAt": "2026-12-01T22:12:33.787Z",
+   "productionCutoff": "2025-12",
+   "counts": {
+    "fields": 1485,
+    "producingFields": 234,
+    "discoveries": 0,
+    "facilities": 7317,
+    "pipelines": 11465,
+    "wellbores": 0
+   },
+   "bytes": 26633099,
+   "files": 1495,
+   "builtAt": "2026-12-01T22:12:34.067Z",
+   "durationS": 31
   }
  }
 }
