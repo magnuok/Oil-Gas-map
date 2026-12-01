@@ -36,6 +36,7 @@ import { GEM_REGIONS, regionOfCountry } from './gem-regions.mjs';
  * @property {string} [url]         layer sources: where the data comes from
  * @property {Record<string,string>} [countries]  national region sources: the countries they cover (GEM-style name → ISO code);
  *                                  GEM regions and layer sources leave these countries to the national source
+ * @property {boolean} [manual]   not part of the monthly refresh ("scheduled" group) – the input has to be provided by hand
  * @property {string} [note]
  */
 
@@ -87,8 +88,8 @@ const ALL = [
   },
   {
     id: 'trade', label: 'Trade flows & country outlines – Energy Institute / Natural Earth', kind: 'global', group: 'world',
-    script: './fetch-trade.mjs', outputs: ['countries.geojson', 'trade.json'], staleAfterDays: 365,
-    note: 'The Energy Institute workbook is cached in .cache/ei; delete it to pick up a new edition.',
+    script: './fetch-trade.mjs', outputs: ['countries.geojson', 'trade.json'], staleAfterDays: 400, manual: true,
+    note: 'Yearly, by hand: the Energy Institute blocks automated downloads and gates new editions behind a form. Download EI-Stats-Review-ALL-data.xlsx, upload it to the data bucket as inputs/ei/EI-Stats-Review-ALL-data-<edition>.xlsx (or put it in .cache/ei locally), then rebuild "trade".',
   },
   {
     id: 'history', label: 'Historical production 1859–today – OWID / EIA', kind: 'global', group: 'world',
@@ -111,6 +112,8 @@ export const GROUPS = {
   gem: ids((s) => s.group === 'gem'),
   layers: ids((s) => s.group === 'layers'),
   world: ids((s) => s.group === 'world'),
+  /** what the monthly refresh rebuilds: everything that can be fetched without a human */
+  scheduled: ids((s) => !s.manual),
   all: Object.keys(SOURCES),
 };
 

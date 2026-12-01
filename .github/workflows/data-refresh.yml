@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       sources:
-        description: 'Sources or groups to rebuild (see scripts/sources.mjs), e.g. "all", "national", "br ogim"'
-        default: all
+        description: 'Sources or groups to rebuild (scripts/sources.mjs): "scheduled" = all but hand-fed ones, "trade" after uploading a new EI workbook, "br ogim" …'
+        default: scheduled
       force:
         description: 'Accept snapshots that fail the sanity checks'
         type: boolean
@@ -49,7 +49,7 @@ jobs:
       - run: node scripts/r2.mjs pull
       - name: Build sources
         run: |
-          node scripts/build.mjs ${{ inputs.sources || 'all' }} --no-tiles ${{ inputs.force && '--force' || '' }} \
+          node scripts/build.mjs ${{ inputs.sources || 'scheduled' }} --no-tiles ${{ inputs.force && '--force' || '' }} \
             || echo "::warning::Some sources failed or were rejected – they keep their previous snapshot (see the log)"
       - run: npm run data:tiles
       - run: node scripts/r2.mjs publish

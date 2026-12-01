@@ -68,6 +68,12 @@ workflow. The data workflow stays on GitHub Actions (2 000 free minutes/month fo
 refresh takes ~15–20).
 
 ## Operating
+* The monthly run builds the group `scheduled` (every source except those marked `manual` in
+  `scripts/sources.mjs`). **Trade flows (Energy Institute) are yearly and by hand**: the EI blocks downloads
+  from cloud servers and gates new editions behind a form. When a new Statistical Review is out (late June):
+  download `EI-Stats-Review-ALL-data.xlsx` from energyinst.org, upload it in the Cloudflare dashboard to the
+  bucket as `inputs/ei/EI-Stats-Review-ALL-data-<edition>.xlsx` (e.g. `…-2026.xlsx`), then *Run workflow*
+  with sources `trade`. The run pulls `inputs/` into `.cache/` and the newest edition there is used.
 * Re-run a single source: *Run workflow* with e.g. `br` or `ogim flaring`; `force` accepts a snapshot that
   fails the sanity checks (e.g. after a national source took countries away from a GEM region).
 * Roll back: edit `current.json` in the bucket to point at an older `v…` folder (the last three are kept).

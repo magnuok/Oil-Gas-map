@@ -11,7 +11,7 @@
  * download uses a browser-like UA. Update EI_XLSX when a new edition is published
  * (https://www.energyinst.org/statistical-review/resources-and-data-downloads).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { dataDir, makeLog, round, runIfMain } from './lib.mjs';
 import { readXlsx } from './xlsx.mjs';
@@ -20,7 +20,20 @@ const log = makeLog('trade');
 const CACHE = path.resolve('.cache/ei');
 const OUT = dataDir();
 const EI_XLSX = 'https://www.energyinst.org/__data/assets/excel_doc/0008/1656215/EI-Stats-Review-ALL-data.xlsx';
-const EI_EDITION = 2025;
+/** Edition used when no workbook is in .cache/ei yet (the newest one there wins – see editionInCache). */
+const EI_DEFAULT_EDITION = 2025;
+
+/**
+ * The Energy Institute blocks automated downloads from cloud servers and gates new editions behind a
+ * form, so the workbook is normally provided by hand: put EI-Stats-Review-ALL-data-<edition>.xlsx in
+ * .cache/ei (locally) or in the data bucket under inputs/ei/ (the refresh workflow pulls it).
+ */
+function editionInCache() {
+  if (!existsSync(CACHE)) return null;
+  const years = readdirSync(CACHE).map((f) => f.match(/^EI-Stats-Review-ALL-data-(\d{4})\.xlsx$/)?.[1]).filter(Boolean).map(Number);
+  return years.length ? Math.max(...years) : null;
+}
+const EI_EDITION = editionInCache() ?? EI_DEFAULT_EDITION;
 const NE_COUNTRIES = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson';
 /** EI conversion factors → million tonnes of oil equivalent, used only to scale flows against each other. */
 const MTOE_PER_MT_OIL = 1;
@@ -171,6 +184,7 @@ function readGas(sheets, kind) {
 }
 
 async function buildTrade(countries) {
+  log(`Energy Institute Statistical Review ${EI_EDITION}${editionInCache() ? ' (workbook from .cache/ei)' : ''}`);
   const sheets = readXlsx(await download(`EI-Stats-Review-ALL-data-${EI_EDITION}.xlsx`, EI_XLSX), { sheets: (n) => /^(Oil - Inter-area movements|Gas trade \d{4})/i.test(n) });
   const oil = readOil(sheets);
   const pipeline = readGas(sheets, 'pipeline');

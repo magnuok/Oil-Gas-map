@@ -11,10 +11,12 @@
  *   snapshot/…                 the latest accepted public/data (region GeoJSON, extra layers, manifest …) –
  *                              the monthly refresh pulls it so sanity checks compare against what is live
  *                              and a source that fails keeps its previous data
+ *   inputs/…                   files provided by hand that cannot be downloaded automatically, pulled
+ *                              into .cache/ (e.g. inputs/ei/EI-Stats-Review-ALL-data-2026.xlsx → .cache/ei/)
  *
  * Commands
  *   node scripts/r2.mjs publish [--dry-run] [--local <dir>]   upload v<version>/ + snapshot/, then current.json
- *   node scripts/r2.mjs pull                                  download snapshot/ into public/data (if any)
+ *   node scripts/r2.mjs pull                                  download snapshot/ into public/data and inputs/ into .cache
  *   node scripts/r2.mjs prune [--keep 3]                      delete all but the newest version folders
  *
  * Configuration (environment; in GitHub: repository secrets/variables)
@@ -184,6 +186,13 @@ async function publish() {
 
 async function pull() {
   const store = await r2();
+  const inputs = (await store.list('inputs/')).keys.filter((k) => !k.endsWith('/'));
+  for (const key of inputs) {
+    const p = path.resolve('.cache', key.slice('inputs/'.length));
+    await mkdir(path.dirname(p), { recursive: true });
+    await writeFile(p, await store.get(key));
+  }
+  if (inputs.length) log(`pulled ${inputs.length} hand-provided input(s): ${inputs.join(', ')}`);
   const { keys } = await store.list('snapshot/');
   if (!keys.length) return log('no snapshot in the bucket yet – keeping the snapshots in public/data');
   await pool(keys, 16, async (key) => {
