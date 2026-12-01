@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { FLARE_COLOR, HC_COLORS, HC_FALLBACK, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
 
@@ -6,6 +6,38 @@ export const BASEMAPS = {
   dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
   light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
 } as const;
+
+/**
+ * Satellite imagery (Esri World Imagery, no API key) with Esri's boundaries & place names on top.
+ * Glyphs come from the CARTO font server, which serves the fonts our own label layers use.
+ */
+export const SATELLITE: StyleSpecification = {
+  version: 8,
+  glyphs: 'https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    'sat-imagery': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Imagery © <a href="https://www.esri.com/" target="_blank">Esri</a>, Maxar, Earthstar Geographics, and the GIS User Community',
+    },
+    'sat-labels': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+    },
+  },
+  layers: [
+    { id: 'sat-bg', type: 'background', paint: { 'background-color': '#0b1220' } },
+    { id: 'sat-imagery', type: 'raster', source: 'sat-imagery' },
+    { id: 'sat-labels', type: 'raster', source: 'sat-labels', paint: { 'raster-opacity': 0.85 } },
+  ],
+};
+
+/** Label/halo colours follow the map underneath: imagery is dark, like the Ink theme. */
+export const darkMap = (state: Pick<LayerState, 'basemap' | 'imagery'>) => state.basemap === 'dark' || state.imagery === 'satellite';
 
 /** Infrastructure layers: id = source layer in the vector tiles (scripts/build-tiles.mjs) → snapshot file name */
 export const SOURCES = {
@@ -51,10 +83,18 @@ const minValue = (property: string, value: number) =>
   value <= 0
     ? ['all']
     : ['any', ['!', ['has', property]], ['==', ['get', property], null], ['>=', ['to-number', ['get', property], 0], value]];
+/** Quick filter "Oil" / "Gas": mixed fields (OIL/GAS, GAS/CONDENSATE …) count for both where they contain it. */
+const hcFilter = (state: LayerState) =>
+  !state.hcFilter || state.hcFilter === 'all' ? ['all'] : ['in', state.hcFilter === 'oil' ? 'OIL' : 'GAS', ['upcase', ['to-string', ['get', 'hc']]]];
+/** Quick filter "Producing": status says so, or there is production in the last 12 months. */
+const producingFilter = (state: LayerState) =>
+  state.producingOnly ? ['any', ['==', ['get', 'status'], 'Producing'], ['>', ['to-number', ['get', 'oe12'], 0], 0]] : ['all'];
 const fieldFilter = (state: LayerState, time?: TimeFilter): ExpressionSpecification =>
   [
     'all',
     state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
+    hcFilter(state),
+    producingFilter(state),
     minValue('oe12', state.minProductionKboed / 17.23),
     minValue('areaKm2', state.minAreaKm2),
     existedBy(time, ['get', 'discoveryYear'], ['get', 'startYear']),
@@ -93,11 +133,12 @@ const textFont = ['Open Sans Semibold', 'Noto Sans Regular'];
 
 /** Map layers, grouped by UI layer id. Order = draw order (bottom first). */
 export function buildLayers(state: LayerState, company = false, time?: TimeFilter): { group: LayerId; layer: LayerSpecification }[] {
-  const dark = state.basemap === 'dark';
+  const dark = darkMap(state);
   const halo = dark ? '#0b1020' : '#ffffff';
   const text = dark ? '#e2e8f0' : '#1e293b';
   const fields = fieldFilter(state, time);
-  const discoveries = withTime(['!', ['to-boolean', ['get', 'fieldNpdid']]], time, ['get', 'discoveryYear']);
+  // discoveries are by definition not producing – "Producing" hides them
+  const discoveries = withTime(['all', ['!', ['to-boolean', ['get', 'fieldNpdid']]], hcFilter(state), state.producingOnly ? ['==', 1, 0] : ['all']], time, ['get', 'discoveryYear']);
   const pipelines = withTime(state.showInactive ? ['all'] : ['==', ['get', 'phase'], 'IN SERVICE'], time, ['get', 'startYear'], ['get', 'startup']);
   const subsea = withTime(['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
   const surface = withTime(
@@ -364,6 +405,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
           ['>', ['coalesce', ['get', 'oe12'], 0], 0],
           minValue('oe12', state.minProductionKboed / 17.23),
           minValue('areaKm2', state.minAreaKm2),
+          hcFilter(state),
         ] as unknown as ExpressionSpecification,
         layout: { 'circle-sort-key': ['-', 0, ['get', 'oe12']] as unknown as ExpressionSpecification },
         paint: {
@@ -391,6 +433,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
           ['>', ['coalesce', ['get', 'oe12'], 0], 3],
           minValue('oe12', state.minProductionKboed / 17.23),
           minValue('areaKm2', state.minAreaKm2),
+          hcFilter(state),
         ] as unknown as ExpressionSpecification,
         layout: {
           'text-field': ['concat', ['get', 'name'], '\n', ['to-string', ['round', ['*', ['get', 'oe12'], 17.23]]], ' kboe/d'] as unknown as ExpressionSpecification,

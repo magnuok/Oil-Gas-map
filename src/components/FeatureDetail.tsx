@@ -10,8 +10,11 @@ import ProductionChart from './ProductionChart';
 import Gallery from './Gallery';
 import { iconDataUrl } from '../map/icons';
 import { companySlug } from '../lib/data';
+import { mapAppLinks, representativePoint } from '../lib/nearby';
 
 interface Props {
+  /** label of the back button (the tab the detail was opened from) */
+  backLabel?: string;
   props: BaseProps;
   region: string;
   /** all loaded features by id, used for cross links */
@@ -31,7 +34,7 @@ const KIND_LABEL: Record<string, string> = {
   flare: 'Gas flaring site',
 };
 
-export default function FeatureDetail({ props: p, region, index, onPick, onPickCompany, onClose }: Props) {
+export default function FeatureDetail({ props: p, region, index, onPick, onPickCompany, onClose, backLabel = 'Overview' }: Props) {
   const color =
     p.kind === 'facility'
       ? FACILITY_COLORS[String(p.category)] ?? FACILITY_COLORS.other
@@ -44,7 +47,7 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
   return (
     <div className="panel-body">
       <div className="detail-head">
-        <button className="back" onClick={onClose} aria-label="Back to overview">← Overview</button>
+        <button className="back" onClick={onClose} aria-label={`Back to ${backLabel.toLowerCase()}`}>← {backLabel}</button>
       </div>
       <div className="kicker">
         {p.kind === 'facility' ? (
@@ -73,6 +76,8 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
       {p.kind === 'flare' && <FlareBody p={p} />}
       <SourceNote src={p.src} />
 
+      <OpenInMaps p={p} geometry={index.get(p.id)?.geometry} />
+
       {p.url ? (
         <p className="small">
           <a href={String(p.url)} target="_blank" rel="noreferrer">Open fact page at the source ↗</a>
@@ -83,6 +88,23 @@ export default function FeatureDetail({ props: p, region, index, onPick, onPickC
 }
 
 // ---------------------------------------------------------------------------
+
+/** Facilities on land can be driven to; everything else is shown as a place (satellite view in Apple Maps). */
+const DRIVABLE = new Set(['onshore', 'landfall']);
+
+function OpenInMaps({ p, geometry }: { p: BaseProps; geometry?: GeoJSON.Geometry }) {
+  const point = representativePoint(geometry);
+  if (!point) return null;
+  const directions = p.kind === 'facility' && DRIVABLE.has(String(p.category));
+  const links = mapAppLinks(point, p.name, directions);
+  return (
+    <div className="open-in">
+      <span className="muted small">{directions ? 'Directions' : 'Open in'}</span>
+      <a className="btn small" href={links.google} target="_blank" rel="noreferrer">Google Maps ↗</a>
+      <a className="btn small" href={links.apple} target="_blank" rel="noreferrer">Apple Maps ↗</a>
+    </div>
+  );
+}
 
 function FieldBody({ p, region, index, onPick, onPickCompany }: { p: BaseProps; region: string; index: Props['index']; onPick: Props['onPick']; onPickCompany: Props['onPickCompany'] }) {
   const [d, setD] = useState<FieldDetail | null>(null);

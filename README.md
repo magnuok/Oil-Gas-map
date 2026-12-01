@@ -27,6 +27,20 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   chooses between *Infrastructure*, *World energy* or *Both*, so the global layers never have to
   compete with fields and platforms. Click a country for its production/consumption and trading
   partners; rank the largest producers, consumers, net exporters and net importers.
+* **Near me**: the ⦿ map button (or the *Near me* tab) uses the device's location (browser Geolocation API:
+  GPS, Wi-Fi or cell) to show a live blue dot and list the fields, platforms, pipelines and discoveries within
+  10–250 km, nearest first, with distance and compass direction ("You are above" for fields you are inside).
+  The regions around you are loaded automatically. The position never leaves the device – no account or
+  server needed. The search radius is drawn as a transparent circle on the map. Requires HTTPS (GitHub Pages is) or localhost.
+  * **Compass**: on phones the list gets arrows that point the way to each feature from where the phone is
+    facing, and the blue dot gets a view cone (iPhone asks for Motion & Orientation access).
+  * **Proximity alerts**: *Alert me within* 5/10/25 km toasts (with vibration) when you come close to a field or
+    platform you have not passed yet. Works while the app is open; a system notification is shown when the tab is in
+    the background and the browser allows it (no push server, so nothing arrives once the app is closed).
+  * **Open in Google Maps / Apple Maps** from any feature's fact box – driving directions for onshore plants
+    and landfalls, a pin (satellite view in Apple Maps) for everything offshore.
+* **Satellite view**: the globe button on the map (or *Background* in the Layers panel) swaps the map for
+  satellite imagery (Esri World Imagery) with place names on top – Google Earth style.
 * Map filters for minimum field production, minimum field-polygon area and minimum trade flow,
   useful when viewing several regions or the whole world.
 * **History** tab: a timeline from the first drilled wells (1846) to today. Drag the year slider or
@@ -95,7 +109,7 @@ is in the repository. Nothing refreshes automatically: rebuild a source locally 
 then commit and push to publish it.
 
 ## Refresh the data
-Open the **Data** tab in the running app (`npm run dev` or `npm run preview`). It lists every source with
+Open **Settings** (the ⚙ button next to the search box) → **Data sources** in the running app (`npm run dev` or `npm run preview`). It lists every source with
 the date it was fetched, its production cut-off and size, flags sources that are older than their usual
 update interval, and has a **Refresh** button per source, per group and for everything. The build log
 streams into the panel and the map reloads the affected layers when a snapshot is done – no restart needed.
@@ -145,12 +159,12 @@ plenty; the GEM feeds and the OWID / Energy Institute series change a few times 
 `node:sqlite`. GEM feeds (~170 MB) and the Energy Institute workbook are cached in `.cache/`.)
 
 The built app is fully static. Pushing to `main` deploys it to GitHub Pages (`BASE=/<repo>/ npm run build`
-in the workflow); the Data tab on the published site shows the snapshot status but cannot refresh – that is
+in the workflow); Settings → Data sources on the published site shows the snapshot status but cannot refresh – that is
 done locally and committed.
 
 ## Structure
 ```
-scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Data tab)
+scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Settings → Data sources)
 scripts/sources.mjs       registry of all data sources – add/remove/enable here (kinds: region, layer, global)
 scripts/build-tiles.mjs   snapshots + layer sources → tiles/atlas.pmtiles, wells.pmtiles, lookup/<region>.json
 scripts/pmtiles-writer.mjs minimal PMTiles v3 writer (gzip tiles, leaf directories)
@@ -161,7 +175,7 @@ public/sw.js              service worker: caches tile ranges + data files within
 scripts/remote-sqlite.mjs read tables of a remote SQLite/GeoPackage with HTTP range requests (OGIM, 3.8 GB)
 scripts/fetch-ogim.mjs    OGIM → supplementary layers extra/ogim (plants, terminals, platforms) and extra/flaring
 scripts/fetch-anp.mjs     ANP (Brazil) → region snapshot br
-scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for the Data tab
+scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for Settings → Data sources
 scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation, DATA_OUT
 scripts/xlsx.mjs          dependency-free .xlsx reader (zip + sheet XML) for the Energy Institute workbook
 scripts/fetch-sodir.mjs   Sodir (NO) → normalised GeoJSON/JSON (fields, facilities, pipelines, companies …)

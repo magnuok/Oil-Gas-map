@@ -85,8 +85,7 @@ export default function DataAdmin({ onRefreshed }: Props) {
 
   return (
     <div className="panel-body data-admin">
-      <div className="kicker">Data</div>
-      <h2>Data snapshots</h2>
+      <h3 className="data-admin-title">Data sources</h3>
       <p className="muted small">
         The map reads static snapshots from <code>public/data/</code>. Nothing updates by itself – rebuild a source here when you want newer figures.
         A rebuild is staged and only replaces the published snapshot once it passes the sanity checks, so the map keeps working meanwhile.

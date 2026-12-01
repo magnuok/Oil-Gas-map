@@ -39,7 +39,7 @@ export default function Gallery({ names, extra = [], extraCredit }: { names: str
   const items: CommonsImage[] = [
     ...extra.map((e) => ({
       title: e.title,
-      thumb: e.thumb || e.url,
+      thumb: asImageSrc(e.thumb) || e.url,
       full: e.url,
       page: e.url,
       artist: e.credit ?? '',
@@ -66,7 +66,7 @@ export default function Gallery({ names, extra = [], extraCredit }: { names: str
       {cur && (
         <div className="lightbox" onClick={() => setOpen(null)}>
           <figure onClick={(e) => e.stopPropagation()}>
-            <img src={cur.thumb.replace(/\/\d+px-/, '/1280px-')} onError={(e) => ((e.target as HTMLImageElement).src = cur.thumb)} alt={cur.title} referrerPolicy="no-referrer" />
+            <img src={cur.thumb.startsWith('data:') ? cur.full : cur.thumb.replace(/\/\d+px-/, '/1280px-')} onError={(e) => ((e.target as HTMLImageElement).src = cur.thumb)} alt={cur.title} referrerPolicy="no-referrer" />
             <figcaption>
               <b>{cur.title}</b>
               {cur.description && <div className="small">{cur.description}</div>}
@@ -87,4 +87,16 @@ export default function Gallery({ names, extra = [], extraCredit }: { names: str
       )}
     </>
   );
+}
+
+/**
+ * Sodir ships field thumbnails as bare base64 JPEG data, not as a URL. Turn that into a data: URI
+ * so the browser does not request it as a (404) path.
+ */
+function asImageSrc(src?: string | null) {
+  if (!src) return '';
+  if (/^(https?:|data:|blob:|\/\/)/i.test(src)) return src;
+  if (src.startsWith('/9j/')) return `data:image/jpeg;base64,${src}`;
+  if (src.startsWith('iVBOR')) return `data:image/png;base64,${src}`;
+  return src;
 }

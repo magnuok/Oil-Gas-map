@@ -5,89 +5,181 @@ import type { ExtraSource } from '../lib/extras';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
 import WorldControls, { MapModeControl } from './WorldControls';
 
-const LAYERS: { id: LayerId; label: string; hint?: string }[] = [
+/** The layers most people want – always visible. */
+const MAIN_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'fields', label: 'Fields' },
   { id: 'bubbles', label: 'Production bubbles', hint: 'size = output' },
-  { id: 'discoveries', label: 'Discoveries', hint: 'not yet developed' },
   { id: 'facilities', label: 'Platforms & plants' },
+  { id: 'pipelines', label: 'Pipelines' },
+  { id: 'discoveries', label: 'Discoveries', hint: 'not yet developed' },
+];
+/** Specialist layers – folded away under "More layers". */
+const MORE_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'subsea', label: 'Subsea templates' },
   { id: 'flaring', label: 'Gas flaring', hint: 'satellite, size = volume' },
-  { id: 'pipelines', label: 'Pipelines' },
   { id: 'wellbores', label: 'Wellbores', hint: '~10k points' },
   { id: 'licences', label: 'Production licences' },
   { id: 'grid', label: 'Quadrant grid' },
 ];
 
-export default function LayerControl({ state, onChange, onOpen, extras = [] }: { state: LayerState; onChange: (s: LayerState) => void; onOpen?: () => void; extras?: ExtraSource[] }) {
-  const [open, setOpenState] = useState(window.innerWidth > 800);
-  const setOpen = (next: boolean) => {
-    setOpenState(next);
-    if (next) onOpen?.();
-  };
+/** Number of filters that hide something (shown as a badge on the Layers button). */
+export function activeFilterCount(state: LayerState): number {
+  return (state.minProductionKboed > 0 ? 1 : 0) + (state.minAreaKm2 > 0 ? 1 : 0);
+}
+
+const LayersIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+    <path d="M12 2 2 7l10 5 10-5-10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" />
+  </svg>
+);
+
+interface Props {
+  state: LayerState;
+  onChange: (s: LayerState) => void;
+  open: boolean;
+  onToggle: () => void;
+  /** supplementary layer sources covering the selected regions (switchable under "Data sources") */
+  extras?: ExtraSource[];
+}
+
+/**
+ * Floating "Layers" button top-right. On desktop it drops down a panel; on phones the parent shows
+ * {@link LayersPanel} inside the bottom sheet instead, so the map and its buttons stay visible.
+ */
+export default function LayerControl({ state, onChange, open, onToggle, inline, extras }: Props & { inline: boolean }) {
+  const filters = activeFilterCount(state);
+  const showDrop = open && !inline;
+  return (
+    <div className={`layers ${showDrop ? 'open' : ''}${open ? ' active' : ''}`}>
+      <button className="layers-toggle" onClick={onToggle} aria-expanded={open} aria-label="Map layers and filters">
+        <LayersIcon />
+        <span className="layers-label">Layers</span>
+        {filters > 0 && <span className="layers-badge" title={`${filters} filter${filters > 1 ? 's' : ''} active`}>{filters}</span>}
+        {showDrop && <span className="layers-close" aria-hidden>✕</span>}
+      </button>
+      {showDrop && (
+        <div className="layers-body">
+          <LayersPanel state={state} onChange={onChange} extras={extras} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Everything that changes what the map draws: mode, background, layers, colouring, filters, legend. */
+export function LayersPanel({ state, onChange, extras = [] }: { state: LayerState; onChange: (s: LayerState) => void; extras?: ExtraSource[] }) {
   const set = (patch: Partial<LayerState>) => onChange({ ...state, ...patch });
   const toggle = (id: LayerId) => set({ visible: { ...state.visible, [id]: !state.visible[id] } });
+  const moreOn = MORE_LAYERS.filter((l) => state.visible[l.id]).length + (state.showInactive ? 1 : 0);
+  const filters = activeFilterCount(state);
+  // open the fold initially when something inside it is on; afterwards the user decides
+  const [moreOpen] = useState(() => moreOn > 0);
+  const row = (l: { id: LayerId; label: string; hint?: string }) => (
+    <label key={l.id} className="switch-row">
+      <input type="checkbox" checked={state.visible[l.id]} onChange={() => toggle(l.id)} />
+      <span className="switch" />
+      <span>{l.label}</span>
+      {l.hint && <span className="muted small"> {l.hint}</span>}
+    </label>
+  );
 
   return (
-    <div className={`layers ${open ? 'open' : ''}`}>
-      <button className="layers-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M12 2 2 7l10 5 10-5-10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" />
-        </svg>
-        <span className="layers-label">Layers</span>
-        {open && <span className="layers-close" aria-hidden>✕</span>}
-      </button>
-      {open && (
-        <div className="layers-body">
-          <div className="kicker">Map shows</div>
-          <MapModeControl mode={state.mode} onChange={(mode) => set({ mode })} />
+    <div className="layers-panel">
+      <div className="kicker">Map shows</div>
+      <MapModeControl mode={state.mode} onChange={(mode) => set({ mode })} />
 
-          {state.mode !== 'regions' && (
-            <>
-              <div className="sep" />
-              <div className="kicker">World energy</div>
-              <WorldControls world={state.world} onChange={(patch) => set({ world: { ...state.world, ...patch } })} />
-            </>
-          )}
+      <div className="kicker layers-kicker">Background</div>
+      <div className="seg full">
+        <button className={state.imagery === 'map' ? 'on' : ''} onClick={() => set({ imagery: 'map' })}>Map</button>
+        <button className={state.imagery === 'satellite' ? 'on' : ''} onClick={() => set({ imagery: 'satellite' })}>Satellite</button>
+      </div>
 
-          {state.mode !== 'world' && (
-            <>
-              <div className="sep" />
-              <div className="kicker">Infrastructure</div>
-              {LAYERS.map((l) => (
-                <label key={l.id} className="switch-row">
-                  <input type="checkbox" checked={state.visible[l.id]} onChange={() => toggle(l.id)} />
+      {state.mode !== 'regions' && (
+        <>
+          <div className="sep" />
+          <div className="kicker">World energy</div>
+          <WorldControls world={state.world} onChange={(patch) => set({ world: { ...state.world, ...patch } })} />
+        </>
+      )}
+
+      {state.mode !== 'world' && (
+        <>
+          <div className="sep" />
+          <div className="kicker">Infrastructure</div>
+          {MAIN_LAYERS.map(row)}
+          <details className="more-layers" open={moreOpen}>
+            <summary>
+              More layers {moreOn > 0 && <span className="muted small">· {moreOn} on</span>}
+            </summary>
+            {MORE_LAYERS.map(row)}
+            <label className="switch-row">
+              <input type="checkbox" checked={state.showInactive} onChange={() => set({ showInactive: !state.showInactive })} />
+              <span className="switch" />
+              <span>Shut down / removed</span>
+            </label>
+          </details>
+
+          <div className="sep" />
+          <div className="kicker">Colour fields by</div>
+          <div className="seg full">
+            <button className={state.fieldColor === 'hc' ? 'on' : ''} onClick={() => set({ fieldColor: 'hc' })}>Hydrocarbon</button>
+            <button className={state.fieldColor === 'production' ? 'on' : ''} onClick={() => set({ fieldColor: 'production' })}>Production</button>
+          </div>
+          <div className="legend">
+            {state.fieldColor === 'hc' ? (
+              Object.entries(HC_COLORS).map(([k, c]) => (
+                <span key={k}><i style={{ background: c }} />{HC_LABELS[k]}</span>
+              ))
+            ) : (
+              <div className="ramp-wrap">
+                <div className="ramp" style={{ background: `linear-gradient(90deg, ${PROD_RAMP.map(([, c]) => c).join(',')})` }} />
+                <div className="ramp-labels small muted">
+                  <span>0</span><span>2</span><span>15</span><span>40+ MSm³ o.e./yr</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="sep" />
+          <div className="kicker filters-kicker">
+            Filters
+            {filters > 0 && (
+              <button className="link-btn small" onClick={() => set({ minProductionKboed: 0, minAreaKm2: 0 })}>Reset</button>
+            )}
+          </div>
+          <label className="filter-control">
+            <span>Minimum production <b>{state.minProductionKboed ? `${state.minProductionKboed} kboe/d` : 'Any'}</b></span>
+            <input type="range" min="0" max="2000" step="25" value={state.minProductionKboed} onChange={(e) => set({ minProductionKboed: Number(e.target.value) })} />
+          </label>
+          <label className="filter-control">
+            <span>Minimum field area <b>{state.minAreaKm2 ? `${state.minAreaKm2} km²` : 'Any'}</b></span>
+            <input type="range" min="0" max="5000" step="25" value={state.minAreaKm2} onChange={(e) => set({ minAreaKm2: Number(e.target.value) })} />
+          </label>
+          <div className="small muted">Fields without polygon geometry remain visible.</div>
+
+          {extras.length > 0 && (
+            <details className="more-layers">
+              <summary>
+                Data sources {extras.some((e) => state.sources[e.id] === false) && <span className="muted small">· some off</span>}
+              </summary>
+              <div className="small muted">Supplementary datasets merged into the layers above.</div>
+              {extras.map((e) => (
+                <label key={e.id} className="switch-row" title={[e.attribution, e.licence].filter(Boolean).join(' · ')}>
+                  <input
+                    type="checkbox"
+                    checked={state.sources[e.id] !== false}
+                    onChange={() => set({ sources: { ...state.sources, [e.id]: state.sources[e.id] === false } })}
+                  />
                   <span className="switch" />
-                  <span>{l.label}</span>
-                  {l.hint && <span className="muted small"> {l.hint}</span>}
+                  <span>{e.label}</span>
                 </label>
               ))}
-              <label className="switch-row">
-                <input type="checkbox" checked={state.showInactive} onChange={() => set({ showInactive: !state.showInactive })} />
-                <span className="switch" />
-                <span>Show shut down / removed</span>
-              </label>
+            </details>
+          )}
 
-              <div className="sep" />
-              <div className="kicker">Colour fields by</div>
-              <div className="seg full">
-                <button className={state.fieldColor === 'hc' ? 'on' : ''} onClick={() => set({ fieldColor: 'hc' })}>Hydrocarbon</button>
-                <button className={state.fieldColor === 'production' ? 'on' : ''} onClick={() => set({ fieldColor: 'production' })}>Production</button>
-              </div>
-
-              <div className="legend">
-                {state.fieldColor === 'hc' ? (
-                  Object.entries(HC_COLORS).map(([k, c]) => (
-                    <span key={k}><i style={{ background: c }} />{HC_LABELS[k]}</span>
-                  ))
-                ) : (
-                  <div className="ramp-wrap">
-                    <div className="ramp" style={{ background: `linear-gradient(90deg, ${PROD_RAMP.map(([, c]) => c).join(',')})` }} />
-                    <div className="ramp-labels small muted">
-                      <span>0</span><span>2</span><span>15</span><span>40+ MSm³ o.e./yr</span>
-                    </div>
-                  </div>
-                )}
-              </div>
+          {(state.visible.facilities || state.visible.subsea || state.visible.pipelines || state.visible.flaring) && (
+            <details className="legend-details">
+              <summary>Map symbols</summary>
               {(state.visible.facilities || state.visible.subsea) && (
                 <div className="legend">
                   {Object.entries(FACILITY_LABELS)
@@ -110,61 +202,9 @@ export default function LayerControl({ state, onChange, onOpen, extras = [] }: {
                   ))}
                 </div>
               )}
-
-              {extras.length > 0 && (
-                <>
-                  <div className="sep" />
-                  <div className="kicker">Data sources</div>
-                  <div className="small muted">Supplementary datasets merged into the layers above.</div>
-                  {extras.map((e) => (
-                    <label key={e.id} className="switch-row" title={[e.attribution, e.licence].filter(Boolean).join(' · ')}>
-                      <input
-                        type="checkbox"
-                        checked={state.sources[e.id] !== false}
-                        onChange={() => set({ sources: { ...state.sources, [e.id]: state.sources[e.id] === false } })}
-                      />
-                      <span className="switch" />
-                      <span>{e.label}</span>
-                    </label>
-                  ))}
-                </>
-              )}
-
-              <div className="sep" />
-              <div className="kicker">Global filters</div>
-              <label className="filter-control">
-                <span>Minimum production <b>{state.minProductionKboed ? `${state.minProductionKboed} kboe/d` : 'Any'}</b></span>
-                <input
-                  type="range"
-                  min="0"
-                  max="2000"
-                  step="25"
-                  value={state.minProductionKboed}
-                  onChange={(e) => set({ minProductionKboed: Number(e.target.value) })}
-                />
-              </label>
-              <label className="filter-control">
-                <span>Minimum field area <b>{state.minAreaKm2 ? `${state.minAreaKm2} km²` : 'Any'}</b></span>
-                <input
-                  type="range"
-                  min="0"
-                  max="5000"
-                  step="25"
-                  value={state.minAreaKm2}
-                  onChange={(e) => set({ minAreaKm2: Number(e.target.value) })}
-                />
-              </label>
-              <div className="small muted">Fields without polygon geometry remain visible.</div>
-            </>
+            </details>
           )}
-
-          <div className="sep" />
-          <div className="kicker">Theme</div>
-          <div className="seg full">
-            <button className={state.basemap === 'light' ? 'on' : ''} onClick={() => set({ basemap: 'light' })}>Paper</button>
-            <button className={state.basemap === 'dark' ? 'on' : ''} onClick={() => set({ basemap: 'dark' })}>Ink</button>
-          </div>
-        </div>
+        </>
       )}
     </div>
   );

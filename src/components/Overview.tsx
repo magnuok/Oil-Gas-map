@@ -4,7 +4,16 @@ import type { Summary } from '../types';
 import ProductionChart from './ProductionChart';
 
 /** Region overview – shown when nothing is selected. */
-export default function Overview({ summary, onPick }: { summary: Summary | null; onPick: (id: string) => void }) {
+interface Props {
+  summary: Summary | null;
+  onPick: (id: string) => void;
+  /** opens the region picker */
+  onChangeRegion?: () => void;
+  /** phones: invite the user to try "Near me" (until they use it or say no) */
+  nearMe?: { onStart: () => void; onDismiss: () => void } | null;
+}
+
+export default function Overview({ summary, onPick, onChangeRegion, nearMe }: Props) {
   if (!summary) return <div className="panel-body muted">Loading…</div>;
   const l = summary.last12;
   const kboed = msm3ToKboed(l.oe, 365);
@@ -13,8 +22,27 @@ export default function Overview({ summary, onPick }: { summary: Summary | null;
 
   return (
     <div className="panel-body">
+      {nearMe && (
+        <div className="near-prompt">
+          <div className="near-prompt-text">
+            <b>What's around you?</b>
+            <div className="small muted">See the nearest fields, platforms and pipelines – with distance and direction.</div>
+          </div>
+          <div className="near-prompt-actions">
+            <button className="btn primary" onClick={nearMe.onStart}>Show near me</button>
+            <button className="btn" onClick={nearMe.onDismiss}>Not now</button>
+          </div>
+        </div>
+      )}
       <div className="kicker">Region</div>
-      <h2>{summary.name}</h2>
+      {onChangeRegion ? (
+        <button className="region-title" onClick={onChangeRegion} title="Change region">
+          <h2>{summary.name}</h2>
+          <span className="region-change">Change ▾</span>
+        </button>
+      ) : (
+        <h2>{summary.name}</h2>
+      )}
       <p className="muted small">
         Production last 12 months up to <b>{summary.productionCutoff}</b>
       </p>

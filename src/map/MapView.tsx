@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type FilterSpecification, type GeoJSONSource, type LayerSpecification, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { BASEMAPS, INTERACTIVE_LAYERS, SOURCES, buildLayers, type SourceId } from './layers';
+import { BASEMAPS, INTERACTIVE_LAYERS, SATELLITE, SOURCES, buildLayers, darkMap, type SourceId } from './layers';
 import type { ExtraSource } from '../lib/extras';
 import { registerPmtiles } from '../lib/tiles';
 import { loadCountries, loadCountryOutlines, loadTrade } from '../lib/data';
@@ -12,6 +12,7 @@ import { addFacilityIcons } from './icons';
 import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFlowArrowIcons, buildCountriesData, buildFlowsData, buildWorldLayers, type CountryFeatureProps, type FlowFeatureProps } from './world';
 import { HISTORY_INTERACTIVE, HISTORY_LAYER_IDS, HISTORY_SOURCES, buildHistoryBubbles, buildHistoryEvents, buildHistoryLayers, type HistoryBubbleProps, type HistoryEventProps } from './history';
 import { EVENT_KIND_LABELS } from '../config/historyEvents';
+import type { LocateStatus, UserLocation } from '../lib/nearby';
 
 /** Timeline state mirrored to the map while the History tab is open */
 export interface MapHistory {
@@ -48,6 +49,17 @@ interface Props {
   dataVersion: number;
   /** px of the map covered by the mobile bottom sheet (0 on desktop) */
   bottomInset?: number;
+  /** device position (Near me) – drawn as a blue dot */
+  userLocation?: UserLocation | null;
+  locateStatus?: LocateStatus;
+  /** the "locate me" map button was pressed */
+  onLocate?: () => void;
+  /** the satellite/map toggle on the map was pressed */
+  onToggleImagery?: () => void;
+  /** compass heading of the device (degrees), shown as a view cone on the user dot */
+  heading?: number | null;
+  /** Near me search radius drawn around the user */
+  nearbyCircle?: { lon: number; lat: number; km: number } | null;
 }
 
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -62,10 +74,11 @@ const BLANK: StyleSpecification = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b1220' } }],
 };
 
-const styleFor = (b: LayerState['basemap']) =>
-  new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : BASEMAPS[b];
+const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>) =>
+  new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : s.imagery === 'satellite' ? SATELLITE : BASEMAPS[s.basemap];
+const styleKey = (s: Pick<LayerState, 'basemap' | 'imagery'>) => `${s.basemap}/${s.imagery}`;
 
-export default function MapView({ regions, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0 }: Props) {
+export default function MapView({ regions, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
@@ -92,8 +105,19 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
   const appliedCountry = useRef<string | null>(null);
   const sharesRef = useRef(companyShares);
   sharesRef.current = companyShares;
-  const cb = useRef({ onSelect, onHover, onPickCountry, onPickEvent });
-  cb.current = { onSelect, onHover, onPickCountry, onPickEvent };
+  const cb = useRef({ onSelect, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery });
+  cb.current = { onSelect, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery };
+  const imageryBtn = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef(heading);
+  headingRef.current = heading;
+  const circleRef = useRef(nearbyCircle);
+  circleRef.current = nearbyCircle;
+  const userMarker = useRef<maplibregl.Marker | null>(null);
+  const locateBtn = useRef<HTMLButtonElement | null>(null);
+  const userLocRef = useRef(userLocation);
+  userLocRef.current = userLocation;
+  const locateStatusRef = useRef(locateStatus);
+  locateStatusRef.current = locateStatus;
   // world layer data (independent of the region, so it survives map re-creation)
   const worldCountries = useRef<{ polygons: GeoJSON.FeatureCollection; labels: GeoJSON.FeatureCollection; energy: CountriesFile } | null>(null);
   const worldFlowsFuel = useRef<string | null>(null);
@@ -125,7 +149,7 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     const desktop = window.innerWidth > 800;
     const map = new maplibregl.Map({
       container: ref.current!,
-      style: styleFor(layers.basemap),
+      style: styleFor(layers),
       bounds,
       fitBoundsOptions: { padding: desktop ? { top: 40, bottom: 40, left: 420, right: 40 } : { top: 60, bottom: insetRef.current + 20, left: 16, right: 16 } },
       // phones: no accidental rotation/tilt with two fingers, and keep the canvas light on retina screens
@@ -142,6 +166,15 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     if (!desktop) map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false, showCompass: desktop }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+    map.addControl(
+      new MapButtons([
+        { className: 'imagery-btn', html: GLOBE_SVG, onClick: () => cb.current.onToggleImagery?.(), ref: (btn) => { imageryBtn.current = btn; paintImagery(btn, layersRef.current.imagery); } },
+        { className: 'locate-btn', onClick: () => cb.current.onLocate?.(), ref: (btn) => { locateBtn.current = btn; paintLocate(btn, locateStatusRef.current); } },
+      ]),
+      'bottom-right',
+    );
+    userMarker.current = null;
+    placeUserMarker(map);
     setAttribution(map);
     (window as unknown as { __map: MLMap }).__map = map;
 
@@ -228,9 +261,9 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
 
     // Remove + re-add our layers so paint/filter updates apply (cheap: geojson sources stay).
     if (showWorld) syncWorldSources(map);
-    const worldSpecs = showWorld ? buildWorldLayers(state.world, state.basemap === 'dark') : [];
+    const worldSpecs = showWorld ? buildWorldLayers(state.world, darkMap(state)) : [];
     if (history) syncHistorySources(map, history);
-    const historySpecs = history ? buildHistoryLayers(history.fuel, state.basemap === 'dark') : [];
+    const historySpecs = history ? buildHistoryLayers(history.fuel, darkMap(state)) : [];
     for (const id of [...WORLD_LAYER_IDS, ...HISTORY_LAYER_IDS]) if (map.getLayer(id)) map.removeLayer(id);
     for (const { layer } of specs) if (map.getLayer(layer.id)) map.removeLayer(layer.id);
     // world layers go underneath the regional data, the timeline on top
@@ -248,6 +281,7 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
       const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !allSpecs.some((s) => s.layer.id === l.id))?.id;
       map.addLayer(layer, layer.type === 'symbol' ? undefined : before);
     }
+    applyCircle(map);
     if (showWorld && state.world.flows) startDashAnimation(map);
     else stopDashAnimation();
     applySelected(map);
@@ -394,14 +428,15 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
   }
 
   // --- react to state changes -----------------------------------------------
-  const prevBasemap = useRef(layers.basemap);
+  const prevBasemap = useRef(styleKey(layers));
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (prevBasemap.current !== layers.basemap) {
-      prevBasemap.current = layers.basemap;
+    if (prevBasemap.current !== styleKey(layers)) {
+      prevBasemap.current = styleKey(layers);
       styleReady.current = false;
-      map.setStyle(styleFor(layers.basemap)); // style.load → syncLayers
+      map.setStyle(styleFor(layers)); // style.load → syncLayers
+      if (imageryBtn.current) paintImagery(imageryBtn.current, layers.imagery);
     } else {
       syncLayers(map);
     }
@@ -452,6 +487,54 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     syncLayers(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tilesUrl.atlas, tilesUrl.wells, dataVersion]);
+
+  // --- user position ---------------------------------------------------------
+  function placeUserMarker(map: MLMap) {
+    const loc = userLocRef.current;
+    if (!loc) {
+      userMarker.current?.remove();
+      userMarker.current = null;
+      return;
+    }
+    if (!userMarker.current) {
+      const el = document.createElement('div');
+      el.className = 'user-dot';
+      el.innerHTML = '<span class="user-cone"></span>';
+      userMarker.current = new maplibregl.Marker({ element: el }).setLngLat([loc.lon, loc.lat]).addTo(map);
+    }
+    userMarker.current.setLngLat([loc.lon, loc.lat]);
+    const el = userMarker.current.getElement();
+    el.title = `You are here (±${Math.round(loc.accuracy)} m)`;
+    el.classList.toggle('stale', locateStatusRef.current !== 'on');
+    const h = headingRef.current;
+    el.classList.toggle('has-heading', h != null);
+    // rotate with the map's bearing so the cone points the right way on a rotated map
+    if (h != null) el.style.setProperty('--heading', `${h - map.getBearing()}deg`);
+  }
+  /** Transparent disc + dashed ring for the Near me radius, drawn underneath the infrastructure. */
+  function applyCircle(map: MLMap) {
+    if (!styleReady.current) return;
+    const c = circleRef.current;
+    const data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: c ? [circlePolygon(c.lon, c.lat, c.km)] : [] };
+    const src = map.getSource('nearby-circle') as GeoJSONSource | undefined;
+    if (src) src.setData(data);
+    else map.addSource('nearby-circle', { type: 'geojson', data });
+    const below = map.getStyle().layers?.find((l) => 'source' in l && Object.keys(SOURCES).includes(String(l.source)))?.id;
+    if (!map.getLayer('nearby-circle-fill')) {
+      map.addLayer({ id: 'nearby-circle-fill', type: 'fill', source: 'nearby-circle', paint: { 'fill-color': '#2f7de1', 'fill-opacity': 0.08 } }, below);
+      map.addLayer({ id: 'nearby-circle-line', type: 'line', source: 'nearby-circle', paint: { 'line-color': '#2f7de1', 'line-width': 2, 'line-opacity': 0.8, 'line-dasharray': [3, 2] } }, below);
+    }
+  }
+  useEffect(() => {
+    if (mapRef.current) applyCircle(mapRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearbyCircle?.lon, nearbyCircle?.lat, nearbyCircle?.km]);
+
+  useEffect(() => {
+    if (mapRef.current) placeUserMarker(mapRef.current);
+    if (locateBtn.current) paintLocate(locateBtn.current, locateStatus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLocation, locateStatus, heading]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -561,4 +644,60 @@ function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub
   else if (p.kind === 'pipeline') sub += ` · ${p.medium ?? ''} ${p.dimension ? `${p.dimension}"` : ''}`;
   else if (p.status) sub += ` · ${String(p.status).toLowerCase()}`;
   return { name: p.name, sub };
+}
+
+/** Map buttons that stay visible on phones: satellite/map toggle and "Near me" location. */
+class MapButtons implements maplibregl.IControl {
+  private el: HTMLDivElement | null = null;
+  constructor(private buttons: { className: string; html?: string; onClick: () => void; ref: (btn: HTMLButtonElement) => void }[]) {}
+  onAdd() {
+    const el = document.createElement('div');
+    el.className = 'maplibregl-ctrl maplibregl-ctrl-group locate-ctrl';
+    for (const b of this.buttons) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = b.className;
+      btn.innerHTML = b.html ?? '<span class="ico" aria-hidden="true"></span>';
+      btn.addEventListener('click', b.onClick);
+      el.appendChild(btn);
+      b.ref(btn);
+    }
+    this.el = el;
+    return el;
+  }
+  onRemove() {
+    this.el?.remove();
+    this.el = null;
+  }
+}
+
+const GLOBE_SVG =
+  '<svg class="ico-svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">' +
+  '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 7.5h15M4.5 16.5h15"/></svg>';
+
+function paintImagery(btn: HTMLButtonElement, imagery: LayerState['imagery']) {
+  btn.classList.toggle('on', imagery === 'satellite');
+  const label = imagery === 'satellite' ? 'Show the map' : 'Show satellite imagery';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+}
+
+/** 64-gon approximating a circle of `km` around a point (good enough at any latitude below ~85°). */
+function circlePolygon(lon: number, lat: number, km: number): GeoJSON.Feature<GeoJSON.Polygon> {
+  const ring: [number, number][] = [];
+  const dLat = km / 110.574;
+  const dLon = km / (111.32 * Math.max(0.05, Math.cos((lat * Math.PI) / 180)));
+  for (let i = 0; i <= 64; i++) {
+    const a = (i / 64) * 2 * Math.PI;
+    ring.push([lon + dLon * Math.sin(a), lat + dLat * Math.cos(a)]);
+  }
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+}
+
+function paintLocate(btn: HTMLButtonElement, status: LocateStatus) {
+  btn.classList.toggle('on', status === 'on');
+  btn.classList.toggle('asking', status === 'asking');
+  const label = status === 'on' ? 'Show what is near me' : status === 'asking' ? 'Finding your position…' : 'Show my location';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
 }

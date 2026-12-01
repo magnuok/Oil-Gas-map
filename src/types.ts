@@ -95,8 +95,13 @@ export interface LayerState {
   basemap: 'dark' | 'light';
   /** supplementary layer sources switched off by the user (id → false); missing = on */
   sources: Record<string, boolean>;
+  /** what is under the data: the vector map or satellite imagery (Google Earth style) */
+  imagery: 'map' | 'satellite';
   minProductionKboed: number;
   minAreaKm2: number;
+  /** quick filter chips on the map */
+  hcFilter: 'all' | 'oil' | 'gas';
+  producingOnly: boolean;
   world: WorldLayers;
 }
 

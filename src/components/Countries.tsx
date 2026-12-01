@@ -3,7 +3,7 @@ import { fmt } from '../lib/format';
 import { loadTrade } from '../lib/data';
 import { FLOW_GROUP, countryBalance, countryValue, countryYear, formatFlow } from '../lib/energy';
 import type { CountriesFile, CountryEnergy, MapMode, TradeFile, TradeFlow, WorldFuel, WorldLayers } from '../types';
-import WorldControls, { MapModeControl } from './WorldControls';
+import WorldControls from './WorldControls';
 
 type RankBy = 'production' | 'consumption' | 'exporters' | 'importers';
 
@@ -42,6 +42,7 @@ interface Props {
 
 export default function Countries({ data, error, selected, onSelect, world, mode, onModeChange, onWorldChange, onShowWorld }: Props) {
   const fuel = world.fuel;
+  const onMap = mode !== 'regions' && (world.countries || world.flows);
   const [rankBy, setRankBy] = useState<RankBy>('production');
   const [trade, setTrade] = useState<TradeFile | null>(null);
   useEffect(() => {
@@ -80,12 +81,24 @@ export default function Countries({ data, error, selected, onSelect, world, mode
       </div>
 
       <div className="world-card">
-        <div className="kicker">On the map</div>
-        <MapModeControl mode={mode} onChange={onModeChange} />
-        {mode === 'regions' ? (
-          <p className="small muted">The map shows infrastructure only. Switch to <b>World energy</b> (or <b>Both</b>) to colour countries and draw trade flows.</p>
-        ) : (
-          <WorldControls world={world} onChange={onWorldChange} onShowWorld={onShowWorld} compact />
+        <label className="switch-row map-switch">
+          <input
+            type="checkbox"
+            checked={onMap}
+            onChange={() => (onMap ? onModeChange('regions') : onWorldChange({ countries: true }))}
+          />
+          <span className="switch" />
+          <span><b>Show on the map</b></span>
+          <span className="muted small"> countries &amp; trade</span>
+        </label>
+        {onMap && (
+          <>
+            <WorldControls world={world} onChange={onWorldChange} onShowWorld={onShowWorld} compact />
+            <label className="small muted keep-infra">
+              <input type="checkbox" checked={mode === 'both'} onChange={() => onModeChange(mode === 'both' ? 'world' : 'both')} />
+              Keep fields &amp; platforms on the map too
+            </label>
+          </>
         )}
       </div>
 

@@ -58,7 +58,7 @@ Numbers use tabular figures (`font-variant-numeric: tabular-nums`).
 ## Voice
 
 Short, factual, neutral. Units are explicit (kboe/d, MSm³, GSm³, TWh). The product explains
-where data comes from and how old it is (see the Data tab) rather than hiding caveats.
+where data comes from and how old it is (see Settings → Data sources) rather than hiding caveats.
 
 ## Regenerating the assets
 
