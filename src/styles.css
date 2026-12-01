@@ -222,7 +222,9 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
 .layers.open .layers-toggle { border-bottom-left-radius: 0; border-bottom-right-radius: 0; width: 100%; border-bottom: 0; }
 .layers-body {
   background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--border); border-top: 0;
-  border-radius: 0 0 12px 12px; padding: 6px 12px 12px; max-height: calc(100vh - 80px); overflow-y: auto;
+  border-radius: 0 0 12px 12px; padding: 6px 12px 12px; overflow-y: auto; overscroll-behavior: contain;
+  /* stop above the zoom / satellite / locate buttons in the bottom-right corner */
+  max-height: calc(100vh - 12px - 38px - 280px); max-height: calc(100dvh - 12px - 38px - 280px);
   box-shadow: 0 10px 40px rgba(0,0,0,.3);
 }
 .switch-row { display: flex; align-items: center; gap: 9px; padding: 5px 0; cursor: pointer; font-size: 13px; }
@@ -258,8 +260,10 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
 .theme-dark .maplibregl-ctrl-attrib a { color: var(--muted); }
 
 /* ---------------- v2 additions ---------------- */
-.tabs { display: flex; gap: 4px; margin-top: 2px; }
-.tabs button { flex: 1; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; font-weight: 600; font-size: 13px; padding: 6px 0 7px; cursor: pointer; }
+.tabs { display: flex; gap: 2px; margin-top: 2px; }
+.tabs button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; font-weight: 600; font-size: 13px; padding: 6px 0 7px; cursor: pointer; }
+.tabs button:hover { color: var(--text); }
+.tab-icon { display: none; flex: none; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 .kicker-icon { width: 18px; height: 18px; }
 .list-icon { width: 16px; height: 16px; flex: none; }
@@ -356,9 +360,9 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
   .sheet-handle span { width: 38px; height: 5px; border-radius: 3px; background: var(--muted); opacity: 0.55; }
   .brand { display: none; }
   .toolbar { padding: 0 14px 0; gap: 10px; border-bottom: 1px solid var(--border); }
-  .toolbar .search { order: -1; }
+  .toolbar .search-row { order: -1; }
   .sheet-peek .toolbar { border-bottom-color: transparent; }
-  .sheet-peek .toolbar > :not(.search) { visibility: hidden; }
+  .sheet-peek .toolbar > :not(.search-row) { visibility: hidden; }
   .sheet-peek .panel-scroll { visibility: hidden; }
   .panel-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: env(safe-area-inset-bottom); }
   .panel-body { padding: 14px 14px 24px; }
@@ -446,7 +450,7 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
   .tl-decade:nth-child(even) { visibility: hidden; } /* every 40 years is enough on a phone */
   .sheet-full .layers:not(.open) { display: none; }
   /* a selected feature gets the whole sheet; "← back" returns to the tabs */
-  .sidebar.has-detail .toolbar > :not(.search) { display: none; }
+  .sidebar.has-detail .toolbar > :not(.search-row) { display: none; }
   .sidebar.has-detail .toolbar { padding-bottom: 10px; }
 
   /* --- photo lightbox fills the screen --- */
@@ -545,3 +549,42 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
 .proximity-text { flex: 1; min-width: 0; }
 .proximity-close { background: none; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; padding: 4px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+
+/* --- navigation chrome: search + settings, layer panel parts ------------------- */
+.search-row { display: flex; gap: 8px; align-items: stretch; }
+.search-row .search { flex: 1; min-width: 0; }
+.icon-btn { flex: none; width: 38px; display: grid; place-items: center; background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 9px; cursor: pointer; padding: 0; }
+.icon-btn:hover, .icon-btn.on { color: var(--accent); border-color: var(--accent); }
+.icon-btn .tab-icon { display: block; }
+.layers-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; line-height: 1; }
+.layers-kicker { margin-top: 12px; }
+.filters-kicker { justify-content: space-between; }
+.filters-kicker .link-btn { padding: 0; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.more-layers, .legend-details { border-bottom: 0; padding: 4px 0 0; }
+.more-layers summary, .legend-details summary { color: var(--muted); font-size: 12.5px; padding: 6px 0; list-style: none; display: flex; align-items: center; gap: 6px; }
+.more-layers summary::-webkit-details-marker, .legend-details summary::-webkit-details-marker { display: none; }
+.more-layers summary::before, .legend-details summary::before { content: '▸'; font-size: 10px; transition: transform .15s; }
+.more-layers[open] summary::before, .legend-details[open] summary::before { transform: rotate(90deg); }
+.legend-details { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+.overlay-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.overlay-head h2 { margin: 0; }
+.settings h3:first-of-type { margin-top: 14px; }
+.data-admin-title { margin-top: 0; }
+.panel-body.settings { padding-bottom: 0; }
+.has-overlay .data-admin { padding-top: 0; }
+
+@media (max-width: 800px) {
+  /* five tabs, icon over label, no sideways scrolling */
+  .tabs { overflow: visible; gap: 0; }
+  .tabs button { flex: 1 1 0; flex-direction: column; gap: 2px; font-size: 11px; font-weight: 600; padding: 6px 0 7px; letter-spacing: -0.01em; }
+  .tab-icon { display: block; width: 22px; height: 22px; }
+  .icon-btn { width: 46px; border-radius: 11px; }
+  .icon-btn .tab-icon { width: 22px; height: 22px; }
+  .layers-badge { position: absolute; top: -5px; right: -5px; }
+  .layers-toggle { position: relative; }
+  .layers.active .layers-toggle { color: var(--accent); border-color: var(--accent); }
+  /* an open panel over the tabs (settings, layers) gets the sheet to itself, like a selected feature */
+  .sidebar.has-overlay .toolbar > :not(.search-row) { display: none; }
+  .sidebar.has-overlay .toolbar { padding-bottom: 10px; }
+  .sidebar.has-overlay .panel-body:first-child { padding-top: 12px; }
+}

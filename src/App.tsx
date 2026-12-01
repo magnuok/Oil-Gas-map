@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MapView from './map/MapView';
 import type { SourceId } from './map/layers';
-import LayerControl from './components/LayerControl';
+import LayerControl, { LayersPanel } from './components/LayerControl';
 import Overview from './components/Overview';
 import FeatureDetail from './components/FeatureDetail';
 import Countries from './components/Countries';
 import History from './components/History';
 import TimelineBar from './components/TimelineBar';
 import Search from './components/Search';
-import DataAdmin from './components/DataAdmin';
+import Settings from './components/Settings';
 import Logo from './components/Logo';
 import Nearby from './components/Nearby';
 import { compass as compassPoint, findNearby, formatKm, useGeolocation, type NearbyItem } from './lib/nearby';
@@ -47,8 +47,22 @@ const DEFAULT_LAYERS: LayerState = {
 
 const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
 const ALL_REGION_IDS = REGIONS.filter((r) => r.available).map((r) => r.id);
-type Tab = 'overview' | 'nearby' | 'companies' | 'countries' | 'history' | 'data';
-const TAB_LABELS: Record<Tab, string> = { overview: 'Overview', nearby: 'Near me', companies: 'Companies', countries: 'Countries', history: 'History', data: 'Data' };
+type Tab = 'overview' | 'nearby' | 'companies' | 'countries' | 'history';
+const TAB_LABELS: Record<Tab, string> = { overview: 'Overview', nearby: 'Near me', companies: 'Companies', countries: 'Countries', history: 'History' };
+const TAB_HINTS: Partial<Record<Tab, string>> = { nearby: 'What is near your current location', history: 'Oil & gas production through time' };
+/** Panels shown over the current tab: settings (theme + data sources) and – on phones – the map layers. */
+type Overlay = 'settings' | 'layers';
+const svg = (d: React.ReactNode) => (
+  <svg className="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
+);
+const TAB_ICONS: Record<Tab, React.ReactNode> = {
+  overview: svg(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>),
+  nearby: svg(<><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.5" fill="currentColor" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>),
+  companies: svg(<><rect x="4" y="3" width="10" height="18" rx="1" /><path d="M14 9h6v12h-6M7 7h4M7 11h4M7 15h4" /></>),
+  countries: svg(<><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>),
+  history: svg(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
+};
+const GearIcon = () => svg(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>);
 /** How long playback lingers on a year that has a storyline event (ms) */
 const EVENT_HOLD_MS = 2500;
 
@@ -79,7 +93,10 @@ export default function App() {
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'data' ? 'data' : params.get('tab') === 'nearby' ? 'nearby' : 'overview');
+  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'nearby' ? 'nearby' : 'overview');
+  // ?tab=data is the old link to the Data tab – it now lives in Settings
+  const [overlay, setOverlay] = useState<Overlay | null>(['data', 'settings'].includes(params.get('tab') ?? '') ? 'settings' : null);
+  const [layersOpenDesktop, setLayersOpenDesktop] = useState(() => window.innerWidth > 800);
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
@@ -208,10 +225,11 @@ export default function App() {
     else u.searchParams.delete('country');
     if (tab === 'history') u.searchParams.set('year', String(hist.year));
     else u.searchParams.delete('year');
-    if (tab === 'data' || tab === 'nearby') u.searchParams.set('tab', tab);
+    if (overlay === 'settings') u.searchParams.set('tab', 'settings');
+    else if (tab === 'nearby') u.searchParams.set('tab', tab);
     else u.searchParams.delete('tab');
     history.replaceState(null, '', u);
-  }, [regionKey, selectedId, companyId, countryCode, tab, hist.year]);
+  }, [regionKey, selectedId, companyId, countryCode, tab, hist.year, overlay]);
 
   // --- History timeline -------------------------------------------------------
   const historyOn = tab === 'history';
@@ -239,6 +257,7 @@ export default function App() {
     if (!e) return;
     setHist((h) => ({ ...h, year: e.year, eventId: e.id, playing: false }));
     setSelectedId(null);
+    setOverlay(null);
     setPanelOpen(true);
     limitSheet('half');
     setFlyTo({ bbox: [e.lon, e.lat, e.lon, e.lat], key: Date.now(), zoom: e.zoom ?? 4.5 });
@@ -285,6 +304,7 @@ export default function App() {
   }, [historyOn, timelineFrom, timelineTo]);
   const openTab = (next: Tab) => {
     setTab(next);
+    setOverlay(null);
     setSelectedId(null);
     ensureSheet('half');
     if (next !== 'companies') setCompanyId(null);
@@ -346,6 +366,7 @@ export default function App() {
       setTab('companies');
       setCompanyId(id);
       setSelectedId(null);
+      setOverlay(null);
       setPanelOpen(true);
       const c = companies?.companies.find((x) => x.id === id);
       if (c) {
@@ -406,6 +427,7 @@ export default function App() {
     setTab('nearby');
     setSelectedId(null);
     setCompanyId(null);
+    setOverlay(null);
     setPanelOpen(true);
     if (geo.status === 'on' || geo.status === 'asking') {
       if (geo.status === 'on') centerOnMe();
@@ -470,6 +492,7 @@ export default function App() {
       setCountryCode(code);
       setSelectedId(null);
       setCompanyId(null);
+      setOverlay(null);
       setPanelOpen(true);
       if (!code) return;
       setLayers((l) => (l.world.countries && l.mode !== 'regions' ? l : { ...l, mode: l.mode === 'regions' ? 'world' : l.mode, world: { ...l.world, countries: true } }));
@@ -510,6 +533,33 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
 
+  /** Phones: layers open inside the bottom sheet (the map stays visible above). Desktop: a drop-down on the map. */
+  const layersOpen = mobile ? overlay === 'layers' && !selected : layersOpenDesktop;
+  const toggleLayers = () => {
+    if (!mobile) {
+      setLayersOpenDesktop((o) => !o);
+      return;
+    }
+    if (overlay === 'layers' && !selected) {
+      setOverlay(null);
+      return;
+    }
+    setSelectedId(null);
+    setOverlay('layers');
+    sheet.setSnap('half');
+  };
+  const toggleSettings = () => {
+    if (overlay === 'settings' && !selected) {
+      setOverlay(null);
+      return;
+    }
+    setSelectedId(null);
+    setOverlay('settings');
+    setPanelOpen(true);
+    ensureSheet('full');
+  };
+  const overlayShown = !selected && overlay;
+
   return (
     <div
       ref={sheet.rootRef}
@@ -539,7 +589,7 @@ export default function App() {
         nearbyCircle={tab === 'nearby' && geo.location ? { lon: geo.location.lon, lat: geo.location.lat, km: nearbyRadius } : null}
       />
 
-      <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}`}>
+      <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}${overlayShown ? ' has-overlay' : ''}`}>
         {mobile && (
           <div className="sheet-handle" {...sheet.handleProps} role="button" aria-label="Resize panel" title="Drag or tap to resize">
             <span />
@@ -558,6 +608,12 @@ export default function App() {
           </button>
         </header>
         <div className="toolbar">
+          <div className="search-row">
+            <Search index={index.current} onPick={pick} onFocus={mobile ? () => ensureSheet('full') : undefined} />
+            <button className={`icon-btn settings-btn${overlay === 'settings' && !selected ? ' on' : ''}`} onClick={toggleSettings} aria-label="Settings and data sources" title="Settings and data sources">
+              <GearIcon />
+            </button>
+          </div>
           <details ref={regionPicker} className="region-picker" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) ensureSheet('full'); }}>
             <summary>{regionLabel}</summary>
             <div className="region-options">
@@ -593,19 +649,34 @@ export default function App() {
               })}
             </div>
           </details>
-          <Search index={index.current} onPick={pick} onFocus={mobile ? () => ensureSheet('full') : undefined} />
           <div className="tabs" role="tablist">
-            <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => openTab('overview')}>Overview</button>
-            <button role="tab" className={tab === 'nearby' ? 'on' : ''} onClick={() => openTab('nearby')} title="What is near your current location">Near me</button>
-            <button role="tab" className={tab === 'companies' ? 'on' : ''} onClick={() => openTab('companies')}>Companies</button>
-            <button role="tab" className={tab === 'countries' ? 'on' : ''} onClick={() => openTab('countries')}>Countries</button>
-            <button role="tab" className={tab === 'history' ? 'on' : ''} onClick={() => openTab('history')}>History</button>
-            <button role="tab" className={tab === 'data' ? 'on' : ''} onClick={() => openTab('data')} title="Data snapshots – when they were fetched, and refresh them">Data</button>
+            {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
+              <button key={t} role="tab" aria-selected={tab === t && !overlayShown} className={tab === t && !overlayShown ? 'on' : ''} onClick={() => openTab(t)} title={TAB_HINTS[t]}>
+                {TAB_ICONS[t]}
+                <span>{TAB_LABELS[t]}</span>
+              </button>
+            ))}
           </div>
         </div>
         <div className="panel-scroll" ref={sheet.scrollRef}>
           {selected ? (
-            <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} backLabel={TAB_LABELS[tab]} />
+            <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} backLabel={overlay === 'layers' && mobile ? 'Layers' : overlay === 'settings' ? 'Settings' : TAB_LABELS[tab]} />
+          ) : overlay === 'settings' ? (
+            <Settings
+              basemap={layers.basemap}
+              onBasemap={(basemap) => setLayers((l) => ({ ...l, basemap }))}
+              onBack={() => setOverlay(null)}
+              backLabel={TAB_LABELS[tab]}
+              onDataRefreshed={onDataRefreshed}
+            />
+          ) : overlay === 'layers' && mobile ? (
+            <div className="panel-body">
+              <div className="overlay-head">
+                <h2>Layers</h2>
+                <button className="btn small" onClick={() => setOverlay(null)}>Done</button>
+              </div>
+              <LayersPanel state={layers} onChange={setLayers} />
+            </div>
           ) : tab === 'history' ? (
             <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={showField} />
           ) : tab === 'nearby' ? (
@@ -624,8 +695,6 @@ export default function App() {
               alertKm={alertKm}
               onAlertKm={setAlertKm}
             />
-          ) : tab === 'data' ? (
-            <DataAdmin onRefreshed={onDataRefreshed} />
           ) : tab === 'countries' ? (
             <Countries
               data={countryData}
@@ -650,7 +719,7 @@ export default function App() {
         </div>
       </aside>
 
-      <LayerControl state={layers} onChange={setLayers} onOpen={mobile ? () => sheet.limit('peek') : undefined} />
+      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} />
 
       {historyOn && (
         <TimelineBar

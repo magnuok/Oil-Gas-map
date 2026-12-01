@@ -74,7 +74,7 @@ is in the repository. Nothing refreshes automatically: rebuild a source locally 
 then commit and push to publish it.
 
 ## Refresh the data
-Open the **Data** tab in the running app (`npm run dev` or `npm run preview`). It lists every source with
+Open **Settings** (the ⚙ button next to the search box) → **Data sources** in the running app (`npm run dev` or `npm run preview`). It lists every source with
 the date it was fetched, its production cut-off and size, flags sources that are older than their usual
 update interval, and has a **Refresh** button per source, per group and for everything. The build log
 streams into the panel and the map reloads the affected layers when a snapshot is done – no restart needed.
@@ -103,14 +103,14 @@ plenty; the GEM feeds and the OWID / Energy Institute series change a few times 
 `node:sqlite`. GEM feeds (~170 MB) and the Energy Institute workbook are cached in `.cache/`.)
 
 The built app is fully static. Pushing to `main` deploys it to GitHub Pages (`BASE=/<repo>/ npm run build`
-in the workflow); the Data tab on the published site shows the snapshot status but cannot refresh – that is
+in the workflow); Settings → Data sources on the published site shows the snapshot status but cannot refresh – that is
 done locally and committed.
 
 ## Structure
 ```
-scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Data tab)
+scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Settings → Data sources)
 scripts/sources.mjs       registry of refreshable sources (ids, groups, outputs, expected update interval)
-scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for the Data tab
+scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for Settings → Data sources
 scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation, DATA_OUT
 scripts/xlsx.mjs          dependency-free .xlsx reader (zip + sheet XML) for the Energy Institute workbook
 scripts/fetch-sodir.mjs   Sodir (NO) → normalised GeoJSON/JSON (fields, facilities, pipelines, companies …)

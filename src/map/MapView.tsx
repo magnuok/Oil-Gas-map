@@ -171,6 +171,8 @@ export default function MapView({ regions, layers, selectedId, onSelect, onPickC
           .join(' · '),
       }),
     );
+    // phones: the expanded attribution pill covers the map buttons – start folded behind its (i) button
+    if (!desktop) map.once('load', () => map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
     (window as unknown as { __map: MLMap }).__map = map;
 
     map.on('style.load', () => {
