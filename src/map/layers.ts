@@ -80,10 +80,18 @@ const minValue = (property: string, value: number) =>
   value <= 0
     ? ['all']
     : ['any', ['!', ['has', property]], ['==', ['get', property], null], ['>=', ['to-number', ['get', property], 0], value]];
+/** Quick filter "Oil" / "Gas": mixed fields (OIL/GAS, GAS/CONDENSATE …) count for both where they contain it. */
+const hcFilter = (state: LayerState) =>
+  !state.hcFilter || state.hcFilter === 'all' ? ['all'] : ['in', state.hcFilter === 'oil' ? 'OIL' : 'GAS', ['upcase', ['to-string', ['get', 'hc']]]];
+/** Quick filter "Producing": status says so, or there is production in the last 12 months. */
+const producingFilter = (state: LayerState) =>
+  state.producingOnly ? ['any', ['==', ['get', 'status'], 'Producing'], ['>', ['to-number', ['get', 'oe12'], 0], 0]] : ['all'];
 const fieldFilter = (state: LayerState, time?: TimeFilter): ExpressionSpecification =>
   [
     'all',
     state.showInactive ? ['all'] : ['!=', ['get', 'status'], 'Shut down'],
+    hcFilter(state),
+    producingFilter(state),
     minValue('oe12', state.minProductionKboed / 17.23),
     minValue('areaKm2', state.minAreaKm2),
     existedBy(time, ['get', 'discoveryYear'], ['get', 'startYear']),
@@ -126,7 +134,8 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
   const halo = dark ? '#0b1020' : '#ffffff';
   const text = dark ? '#e2e8f0' : '#1e293b';
   const fields = fieldFilter(state, time);
-  const discoveries = withTime(['!', ['to-boolean', ['get', 'fieldNpdid']]], time, ['get', 'discoveryYear']);
+  // discoveries are by definition not producing – "Producing" hides them
+  const discoveries = withTime(['all', ['!', ['to-boolean', ['get', 'fieldNpdid']]], hcFilter(state), state.producingOnly ? ['==', 1, 0] : ['all']], time, ['get', 'discoveryYear']);
   const pipelines = withTime(state.showInactive ? ['all'] : ['==', ['get', 'phase'], 'IN SERVICE'], time, ['get', 'startYear'], ['get', 'startup']);
   const subsea = withTime(['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
   const surface = withTime(['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
@@ -366,6 +375,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
           ['>', ['coalesce', ['get', 'oe12'], 0], 0],
           minValue('oe12', state.minProductionKboed / 17.23),
           minValue('areaKm2', state.minAreaKm2),
+          hcFilter(state),
         ] as unknown as ExpressionSpecification,
         layout: { 'circle-sort-key': ['-', 0, ['get', 'oe12']] as unknown as ExpressionSpecification },
         paint: {
@@ -393,6 +403,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
           ['>', ['coalesce', ['get', 'oe12'], 0], 3],
           minValue('oe12', state.minProductionKboed / 17.23),
           minValue('areaKm2', state.minAreaKm2),
+          hcFilter(state),
         ] as unknown as ExpressionSpecification,
         layout: {
           'text-field': ['concat', ['get', 'name'], '\n', ['to-string', ['round', ['*', ['get', 'oe12'], 17.23]]], ' kboe/d'] as unknown as ExpressionSpecification,

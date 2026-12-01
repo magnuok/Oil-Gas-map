@@ -9,6 +9,7 @@ import History from './components/History';
 import TimelineBar from './components/TimelineBar';
 import Search from './components/Search';
 import Settings from './components/Settings';
+import QuickFilters from './components/QuickFilters';
 import Logo from './components/Logo';
 import Nearby from './components/Nearby';
 import { compass as compassPoint, findNearby, formatKm, useGeolocation, type NearbyItem } from './lib/nearby';
@@ -42,6 +43,8 @@ const DEFAULT_LAYERS: LayerState = {
   imagery: 'map',
   minProductionKboed: 0,
   minAreaKm2: 0,
+  hcFilter: 'all',
+  producingOnly: false,
   world: { countries: true, flows: true, metric: 'balance', fuel: 'total', minFlowMtoe: 5 },
 };
 
@@ -397,6 +400,13 @@ export default function App() {
     try { localStorage.setItem('ogm.alertKm', String(km)); } catch { /* ignore */ }
     if (km > 0) void requestNotifications();
   }, []);
+  const [nearPromptDismissed, setNearPromptDismissed] = useState(() => {
+    try { return localStorage.getItem('ogm.nearPrompt') === 'off'; } catch { return false; }
+  });
+  const dismissNearPrompt = useCallback(() => {
+    setNearPromptDismissed(true);
+    try { localStorage.setItem('ogm.nearPrompt', 'off'); } catch { /* ignore */ }
+  }, []);
   const proximity = useProximityAlerts(geo.status === 'off' ? null : geo.location, alertKm, dataVersion);
   const toggleImagery = useCallback(() => setLayers((l) => ({ ...l, imagery: l.imagery === 'satellite' ? 'map' : 'satellite' })), []);
   /** fly to the first fix after the user asked for their location */
@@ -559,6 +569,57 @@ export default function App() {
     ensureSheet('full');
   };
   const overlayShown = !selected && overlay;
+  /** Open the region picker from elsewhere (the Overview title). */
+  const openRegionPicker = () => {
+    ensureSheet('full');
+    setPanelOpen(true);
+    // after the pointerdown that would close it
+    window.setTimeout(() => { if (regionPicker.current) regionPicker.current.open = true; }, 0);
+  };
+  const regionPickerEl = (
+    <details ref={regionPicker} className="region-picker" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) ensureSheet('full'); }}>
+      <summary aria-label={`Regions: ${regionLabel}`} title={mobile ? regionLabel : undefined}>
+        {mobile ? (
+          <>
+            {svg(<><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></>)}
+            {regions.length > 1 && <span className="region-count">{allRegions ? 'All' : regions.length}</span>}
+          </>
+        ) : regionLabel}
+      </summary>
+      <div className="region-options">
+        <label className="region-group-head region-world">
+          <input type="checkbox" checked={allRegions} onChange={toggleWorld} />
+          <span>🌍 Whole world</span>
+          <span className="muted small">{regions.length}/{ALL_REGION_IDS.length}</span>
+        </label>
+        {REGION_GROUPS.map((group) => {
+          const members = regionsInGroup(group);
+          if (!members.length) return null;
+          const on = members.filter((r) => regions.includes(r.id)).length;
+          return (
+            <div key={group} className="region-group">
+              <label className="region-group-head">
+                <input
+                  type="checkbox"
+                  checked={on === members.length}
+                  ref={(el) => { if (el) el.indeterminate = on > 0 && on < members.length; }}
+                  onChange={() => toggleGroup(group)}
+                />
+                <span>{group}</span>
+                {members.length > 1 && <span className="muted small">{on}/{members.length}</span>}
+              </label>
+              {members.length > 1 && members.map((r) => (
+                <label key={r.id} className="region-sub">
+                  <input type="checkbox" checked={regions.includes(r.id)} onChange={() => toggleRegion(r.id)} />
+                  <span>{r.name}</span>
+                </label>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
 
   return (
     <div
@@ -610,45 +671,12 @@ export default function App() {
         <div className="toolbar">
           <div className="search-row">
             <Search index={index.current} onPick={pick} onFocus={mobile ? () => ensureSheet('full') : undefined} />
+            {mobile && regionPickerEl}
             <button className={`icon-btn settings-btn${overlay === 'settings' && !selected ? ' on' : ''}`} onClick={toggleSettings} aria-label="Settings and data sources" title="Settings and data sources">
               <GearIcon />
             </button>
           </div>
-          <details ref={regionPicker} className="region-picker" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) ensureSheet('full'); }}>
-            <summary>{regionLabel}</summary>
-            <div className="region-options">
-              <label className="region-group-head region-world">
-                <input type="checkbox" checked={allRegions} onChange={toggleWorld} />
-                <span>🌍 Whole world</span>
-                <span className="muted small">{regions.length}/{ALL_REGION_IDS.length}</span>
-              </label>
-              {REGION_GROUPS.map((group) => {
-                const members = regionsInGroup(group);
-                if (!members.length) return null;
-                const on = members.filter((r) => regions.includes(r.id)).length;
-                return (
-                  <div key={group} className="region-group">
-                    <label className="region-group-head">
-                      <input
-                        type="checkbox"
-                        checked={on === members.length}
-                        ref={(el) => { if (el) el.indeterminate = on > 0 && on < members.length; }}
-                        onChange={() => toggleGroup(group)}
-                      />
-                      <span>{group}</span>
-                      {members.length > 1 && <span className="muted small">{on}/{members.length}</span>}
-                    </label>
-                    {members.length > 1 && members.map((r) => (
-                      <label key={r.id} className="region-sub">
-                        <input type="checkbox" checked={regions.includes(r.id)} onChange={() => toggleRegion(r.id)} />
-                        <span>{r.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-          </details>
+          {!mobile && regionPickerEl}
           <div className="tabs" role="tablist">
             {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
               <button key={t} role="tab" aria-selected={tab === t && !overlayShown} className={tab === t && !overlayShown ? 'on' : ''} onClick={() => openTab(t)} title={TAB_HINTS[t]}>
@@ -714,7 +742,12 @@ export default function App() {
               <CompanyList data={companies} onPick={pickCompany} />
             )
           ) : (
-            <Overview summary={summary} onPick={pick} />
+            <Overview
+              summary={summary}
+              onPick={pick}
+              onChangeRegion={openRegionPicker}
+              nearMe={mobile && !nearPromptDismissed && geo.status === 'off' ? { onStart: () => { dismissNearPrompt(); onLocate(); }, onDismiss: dismissNearPrompt } : null}
+            />
           )}
         </div>
       </aside>
@@ -731,6 +764,10 @@ export default function App() {
           onPickEvent={pickEvent}
           onClose={() => openTab('overview')}
         />
+      )}
+
+      {!historyOn && layers.mode !== 'world' && (
+        <QuickFilters state={layers} onChange={(patch) => setLayers((l) => ({ ...l, ...patch }))} />
       )}
 
       {company && (

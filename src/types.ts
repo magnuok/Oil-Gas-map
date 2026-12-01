@@ -92,6 +92,9 @@ export interface LayerState {
   imagery: 'map' | 'satellite';
   minProductionKboed: number;
   minAreaKm2: number;
+  /** quick filter chips on the map */
+  hcFilter: 'all' | 'oil' | 'gas';
+  producingOnly: boolean;
   world: WorldLayers;
 }
 
