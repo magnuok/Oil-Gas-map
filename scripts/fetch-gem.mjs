@@ -34,7 +34,7 @@ import {
 } from './lib.mjs';
 import { zipEntries } from './xlsx.mjs';
 import { GEM_REGIONS } from './gem-regions.mjs';
-import { nationalCountryNames } from './sources.mjs';
+import { areaOf, nationalCountryNames } from './sources.mjs';
 
 export { GEM_REGIONS };
 /** Countries covered by an enabled national regulator source (scripts/sources.mjs) instead of GEM. */
@@ -210,7 +210,15 @@ async function buildRegion(regionId) {
   // ---- Fields (GOGET) ------------------------------------------------------
   const [areas, points] = await Promise.all([loadJson('goget_areas_latest.geojson', URLS.gogetAreas), loadJson('goget_map_latest.geojson', URLS.gogetPoints)]);
   const allUnits = [...areas.features, ...points.features].filter((f) => f.geometry);
-  const units = allUnits.filter((f) => f.geometry && acceptedInRegion(f.properties.CountriesOrAreas));
+  // units in a national area source (e.g. BOEM's federal offshore Gulf) belong to that snapshot
+  const carvedOut = (f) => {
+    // only federal waters – fields in state waters stay with GEM
+    if (!/federal offshore/i.test(f.properties['StartState/Province'] ?? '')) return false;
+    const [lon, lat] = labelPoint(f.geometry);
+    return splitCountries(f.properties.CountriesOrAreas).some((c) => { const a = areaOf(c, lon, lat, true); return a && a.id !== REGION.id; });
+  };
+  const units = allUnits.filter((f) => f.geometry && acceptedInRegion(f.properties.CountriesOrAreas) && !carvedOut(f));
+  if (allUnits.some((f) => f.geometry && acceptedInRegion(f.properties.CountriesOrAreas) && carvedOut(f))) log(`left ${allUnits.filter((f) => f.geometry && acceptedInRegion(f.properties.CountriesOrAreas) && carvedOut(f)).length} offshore units to a national area source`);
   // the areas feed and the points feed are disjoint (points only for units without an outline), but be safe
   const seenProject = new Set();
   const seenId = new Map();
@@ -365,7 +373,10 @@ export async function gemPlatforms(REGION, fieldFeatures) {
   if (!existsSync(gpkgPath)) writeFileSync(gpkgPath, unzip(zip, /2023.*\.gpkg$/));
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(gpkgPath, { readOnly: true });
-  const platforms = db.prepare('SELECT fid, Latitude, Longitude, Country, EEZ, Installation_date, Removal_date, Flaring_status FROM platforms').all().filter((r) => countryNames.includes(r.Country));
+  const platforms = db.prepare('SELECT fid, Latitude, Longitude, Country, EEZ, Installation_date, Removal_date, Flaring_status FROM platforms').all()
+    .filter((r) => countryNames.includes(r.Country))
+    // offshore platforms in a national area source (BOEM Gulf) come from that source, with names
+    .filter((r) => { const a = areaOf(r.Country, r.Longitude, r.Latitude, true); return !a || a.id === REGION.id; });
   db.close();
   const fieldCentres = fieldFeatures.map((f) => ({ f, c: labelPoint(f.geometry) }));
   const hostField = (pt) => {

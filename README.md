@@ -62,6 +62,7 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 |---|---|---|---|
 | Norway (`no`) | Sodir FactPages/FactMaps, NLOD 2.0 | monthly per field since 1971, reserves | fields, discoveries, facilities, pipelines, wellbores, licences |
 | United Kingdom (`uk`) | NSTA Open Data + PPRS, OGL v3 | monthly per field since 1975 | fields (with equity), platforms/FPSOs/terminals, subsea, pipelines, wellbores, licences |
+| USA – Gulf of America federal offshore (`gom`) | BOEM / BSEE data centers (OGOR-A production per completion, field register, block/platform/pipeline GIS, platform structures, lease owners), public domain | monthly per field since 1947 | fields (lease blocks merged into one outline), platforms with type (TLP, spar, semi, FPSO …) and names, pipelines, equity from current lease owners |
 | Brazil (`br`) | ANP dados abertos (production per well, field register, outlines, concessionaires) | monthly per field since 1941 | fields with licensee shares, production units (FPSOs, approximate position), GEM pipelines |
 | GEM regions: Rest of Europe (`eu`), Middle East (`me`), Russia & Caspian (`cis`), Africa (`af`), Canada (`ca`), United States (`us`), Mexico (`mx`), South & Central America (`sa`), Asia (`asia`), Australia & Oceania (`au`) | Global Energy Monitor GOGET/GOIT/GGIT + OOGPs platforms, CC BY 4.0 | one annual estimate per field (GEM) | field outlines, oil & gas pipelines, satellite-detected platforms. Country lists live in `scripts/gem-regions.mjs` |
 | Country comparison / choropleth | Energy Institute / U.S. EIA via Our World in Data, CC BY 4.0 | annual oil & gas production and consumption, TWh | Natural Earth 1:110m outlines (public domain) |
@@ -175,6 +176,8 @@ public/sw.js              service worker: caches tile ranges + data files within
 scripts/remote-sqlite.mjs read tables of a remote SQLite/GeoPackage with HTTP range requests (OGIM, 3.8 GB)
 scripts/fetch-ogim.mjs    OGIM → supplementary layers extra/ogim (plants, terminals, platforms) and extra/flaring
 scripts/fetch-anp.mjs     ANP (Brazil) → region snapshot br
+scripts/fetch-boem.mjs    BOEM/BSEE (US Gulf of America federal offshore) → region snapshot gom
+scripts/filegdb.mjs       minimal Esri File Geodatabase reader (BOEM blocks, platforms, pipelines)
 scripts/data-admin-plugin.mjs  Vite dev/preview plugin: /__data/status|refresh|cancel|events for Settings → Data sources
 scripts/lib.mjs           shared helpers: ArcGIS paging, GeoJSON, production/companies aggregation, DATA_OUT
 scripts/xlsx.mjs          dependency-free .xlsx reader (zip + sheet XML) for the Energy Institute workbook

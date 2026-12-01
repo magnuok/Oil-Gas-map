@@ -36,6 +36,9 @@ import { GEM_REGIONS, regionOfCountry } from './gem-regions.mjs';
  * @property {string} [url]         layer sources: where the data comes from
  * @property {Record<string,string>} [countries]  national region sources: the countries they cover (GEM-style name → ISO code);
  *                                  GEM regions and layer sources leave these countries to the national source
+ * @property {{country: string, iso: string, bbox: number[], offshore?: boolean}} [area]  national region sources that cover only
+ *                                  part of a country (e.g. US federal offshore Gulf): GEM units, platforms and layer features of that
+ *                                  country inside the bbox (offshore only, if set) go to this source instead
  * @property {boolean} [manual]   not part of the monthly refresh ("scheduled" group) – the input has to be provided by hand
  * @property {string} [note]
  */
@@ -52,6 +55,12 @@ const ALL = [
     id: 'uk', label: 'United Kingdom – NSTA Open Data + PPRS', kind: 'region', group: 'national',
     script: './fetch-nsta.mjs', outputs: ['uk'], staleAfterDays: 45, countries: { 'United Kingdom': 'UK' },
     note: 'Downloads ~136k PPRS production rows; takes a few minutes.',
+  },
+  {
+    id: 'gom', label: 'USA – Gulf of America federal offshore – BOEM/BSEE', kind: 'region', group: 'national',
+    script: './fetch-boem.mjs', outputs: ['gom'], staleAfterDays: 60,
+    area: { country: 'United States', iso: 'US', bbox: [-98.5, 23, -80.5, 30.6], offshore: true },
+    note: 'Monthly production per well completion since 1947 (~50 OGOR-A files, cached in .cache/boem). Rebuild the "us" GEM region and the layers afterwards so the Gulf is not shown twice.',
   },
   {
     id: 'br', label: 'Brazil – ANP dados abertos', kind: 'region', group: 'national',
@@ -126,6 +135,22 @@ export const nationalCountryNames = (except) =>
 const NATIONAL = nationalRegions();
 /** Region + ISO code for a country name, honouring the national sources that are switched on. */
 export const regionOf = (name) => regionOfCountry(name, NATIONAL);
+
+/** Enabled national sources that cover part of a country: [{ id, country, iso, bbox, offshore }]. */
+export const nationalAreas = () =>
+  Object.values(SOURCES).filter((s) => s.kind === 'region' && s.area).map((s) => ({ id: s.id, ...s.area }));
+const AREAS = nationalAreas();
+const inBox = ([w, s, e, n], lon, lat) => lon >= w && lon <= e && lat >= s && lat <= n;
+/** The national area source (if any) that owns a place: country name + position (+ offshore flag when known). */
+export function areaOf(countryName, lon, lat, offshore) {
+  const iso = regionOf(countryName)?.iso;
+  return AREAS.find((a) => (a.country === countryName || a.iso === iso) && inBox(a.bbox, lon, lat) && (!a.offshore || offshore !== false)) ?? null;
+}
+/** Region for a feature with a position: a national area source first, else by country. */
+export function regionOfPlace(countryName, lon, lat, offshore) {
+  const a = areaOf(countryName, lon, lat, offshore);
+  return a ? { region: a.id, iso: a.iso } : regionOf(countryName);
+}
 
 /** Expand ids/group names into an ordered, de-duplicated list of source ids (build order = registry order). */
 export function expandSelection(args) {

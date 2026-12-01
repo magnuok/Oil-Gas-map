@@ -55,7 +55,7 @@ const LAYERS = {
       return 4;
     },
   },
-  pipelines: { file: 'pipelines', minzoom: (p) => (Number(p.dimension) >= 24 || p.label ? 0 : Number(p.dimension) >= 12 ? 2 : 4) },
+  pipelines: { file: 'pipelines', minzoom: (p) => (Number(p.dimension) >= 24 || p.label ? 0 : Number(p.dimension) >= 12 ? 2 : Number(p.dimension) > 0 && Number(p.dimension) < 6 ? 6 : 4) },
   // ~23 000 wells in the North Sea alone: only when zoomed in (details come from the lookup)
   wellbores: { file: 'wellbores', minzoom: () => 7, lookupFile: 'wells', archive: 'wells' },
   licences: { file: 'licences', minzoom: () => 3 },
@@ -67,6 +67,15 @@ const TILE_PROPS = new Set([
   'id', 'kind', 'name', 'region', 'src', 'sup', 'category', 'processing', 'active', 'startup', 'status', 'hc', 'oe12', 'areaKm2',
   'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator',
 ]);
+
+/**
+ * Shut-down fields, removed platforms and decommissioned pipelines are hidden unless "Show shut down /
+ * removed" is on – keep them out of the low-zoom tiles (the Gulf alone has ~6 000 removed platforms).
+ */
+const INACTIVE_MINZOOM = 8;
+const isInactive = (p) =>
+  p.active === false || p.status === 'Shut down' || ['DECOMMISSIONED', 'REMOVED', 'NOT IN USE', 'ABANDONED'].includes(String(p.phase ?? '').toUpperCase());
+const minzoomOf = (spec, p) => (isInactive(p) ? Math.max(spec.minzoom(p), INACTIVE_MINZOOM) : spec.minzoom(p));
 
 const readJson = async (p) => JSON.parse(await readFile(p, 'utf8'));
 const tileValue = (v) => (v != null && typeof v === 'object' ? JSON.stringify(v) : v);
@@ -124,7 +133,7 @@ export async function build({ ifMissing = false } = {}) {
         delete p.supersedes;
         const props = {};
         for (const [k, v] of Object.entries(p)) if (v != null && TILE_PROPS.has(k)) props[k] = tileValue(v);
-        add(layer, { type: 'Feature', geometry: f.geometry, properties: props }, spec.minzoom(p));
+        add(layer, { type: 'Feature', geometry: f.geometry, properties: props }, minzoomOf(spec, p));
         counts[layer] = (counts[layer] ?? 0) + 1;
         if (!spec.noLookup) {
           const lp = Object.fromEntries(Object.entries(p).filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));

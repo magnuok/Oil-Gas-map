@@ -93,6 +93,19 @@ Status legend: ✅ in use · 🟡 evaluated, planned · ⚪ candidate, not yet e
 | Script | `scripts/fetch-history.mjs` → `public/data/history.json`; `npm run fetch:history` (part of `fetch:world`). OWID CSVs and the EIA page are cached in `.cache/owid/` |
 | Not found | Open per-country series 1860–1899 other than the US (Etemad & Luciani's book covers 1800+ but the Shift Project release starts in 1900); field-level discovery years world-wide (GEM has ~6 %; Wikidata P575/P571 and Wikipedia's lists of oil fields are CC BY-SA candidates for a curated giant-fields layer) |
 
+### ✅ USA – Gulf of America federal offshore – BOEM / BSEE
+| | |
+|---|---|
+| Production | OGOR-A (www.data.boem.gov/Main/OGOR-A.aspx): **monthly per well completion since 1947** – oil (bbl), gas (mcf), water, lease, field code, operator. One zip per period; the current year's file is fetched even before the page links it. 2025: 1.95 million bbl/d oil, 2.1 bcf/d gas (matches EIA) |
+| Fields | Field & Reserves appendix A (field ↔ area/block ↔ lease, 1 486 fields), appendix C (278 field names, e.g. MARS-URSA = MC807). Outlines = the field's lease blocks from `Mapping/Files/Blocks.gdb.zip`, merged into one polygon |
+| Facilities | `Platforms.gdb.zip` (7 317 structures with install/removal dates), `platstru` (type: TLP, spar, semi, FPSO, fixed, caisson, well protector) and `platloc` (names such as "A (Mars)") |
+| Pipelines | `Pipelines.gdb.zip` (15 589 segments; product, size, status, operator). Service lines (gas lift, umbilicals, chemicals, water) and removed segments are left out → ~11 500 |
+| Companies | Current lease owners (`lseown`, normalised per lease – ownership is recorded per aliquot) + company register, weighted by what each lease of a field produced in the last two years |
+| Files | Esri File Geodatabases are read by `scripts/filegdb.mjs` (no GDAL). Coordinates are NAD27 as published |
+| Overlap | The `gom` entry in `scripts/sources.mjs` has an `area` (US, Gulf bbox, offshore): GEM "federal offshore" units, OOGPs and OGIM platforms there are left to this region; GEM keeps onshore and state waters |
+| Licence | Public domain (US federal government) |
+| Script | `scripts/fetch-boem.mjs` → `public/data/gom/` |
+
 ### ✅ Brazil – ANP (Agência Nacional do Petróleo, Gás Natural e Biocombustíveis)
 | | |
 |---|---|
@@ -181,7 +194,7 @@ Production at field (or well) level is published by regulators. Priority order f
 | Denmark | Danish Energy Agency (Energistyrelsen) – monthly/annual production per field | monthly / field | yes (GEUS / DEA GIS) | open | 🟡 |
 | Netherlands | NLOG (TNO / Ministry of Economic Affairs) | monthly / field & well | yes | open | 🟡 |
 | Germany | LBEG (Niedersachsen) annual report | annual / field | partial | open | ⚪ |
-| USA – federal offshore (Gulf of America, Pacific) | BOEM / BSEE data center (`www.data.bsee.gov`, `www.data.boem.gov` – reachable from the build environment) | monthly / lease & well (OGOR-B since 1985) | yes (platform structures raw data, pipelines, leases) | public domain | 🟡 next |
+| USA – federal offshore Gulf of America | BOEM / BSEE data centers | monthly / well completion (OGOR-A since 1947) | blocks, platforms, pipelines (File Geodatabase) | public domain | ✅ (Pacific OCS not yet) |
 | USA – onshore | State agencies (Texas RRC, NM OCD, ND DMR, …), EIA aggregates | monthly / lease/well | varies | public | ⚪ |
 | Canada | Canada Energy Regulator, C-NLOPB (Newfoundland offshore), Alberta AER (ST-reports) | monthly | varies | open (varies) | ⚪ |
 | Brazil | ANP dados abertos (production per well, field outlines, concessionaires) | monthly / well | fields (vertices CSV), wells (shapefile) | open | ✅ |
