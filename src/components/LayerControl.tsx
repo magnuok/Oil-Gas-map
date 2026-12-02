@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { FACILITY_LABELS, FLARE_COLOR, HC_COLORS, HC_LABELS, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
 import type { ExtraSource } from '../lib/extras';
+import type { CountryOption } from '../lib/countryNames';
+import { fmt, msm3ToKboed } from '../lib/format';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
 import WorldControls, { MapModeControl } from './WorldControls';
 
@@ -24,7 +26,7 @@ const MORE_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
 
 /** Number of filters that hide something (shown as a badge on the Layers button). */
 export function activeFilterCount(state: LayerState): number {
-  return (state.minProductionKboed > 0 ? 1 : 0) + (state.minAreaKm2 > 0 ? 1 : 0);
+  return (state.minProductionKboed > 0 ? 1 : 0) + (state.minAreaKm2 > 0 ? 1 : 0) + (state.countries?.length ? 1 : 0);
 }
 
 const LayersIcon = () => (
@@ -40,13 +42,15 @@ interface Props {
   onToggle: () => void;
   /** supplementary layer sources covering the selected regions (switchable under "Data sources") */
   extras?: ExtraSource[];
+  /** countries of the selected regions (country filter) */
+  countryOptions?: CountryOption[];
 }
 
 /**
  * Floating "Layers" button top-right. On desktop it drops down a panel; on phones the parent shows
  * {@link LayersPanel} inside the bottom sheet instead, so the map and its buttons stay visible.
  */
-export default function LayerControl({ state, onChange, open, onToggle, inline, extras }: Props & { inline: boolean }) {
+export default function LayerControl({ state, onChange, open, onToggle, inline, extras, countryOptions }: Props & { inline: boolean }) {
   const filters = activeFilterCount(state);
   const showDrop = open && !inline;
   return (
@@ -59,7 +63,7 @@ export default function LayerControl({ state, onChange, open, onToggle, inline, 
       </button>
       {showDrop && (
         <div className="layers-body">
-          <LayersPanel state={state} onChange={onChange} extras={extras} />
+          <LayersPanel state={state} onChange={onChange} extras={extras} countryOptions={countryOptions} />
         </div>
       )}
     </div>
@@ -67,7 +71,7 @@ export default function LayerControl({ state, onChange, open, onToggle, inline, 
 }
 
 /** Everything that changes what the map draws: mode, background, layers, colouring, filters, legend. */
-export function LayersPanel({ state, onChange, extras = [] }: { state: LayerState; onChange: (s: LayerState) => void; extras?: ExtraSource[] }) {
+export function LayersPanel({ state, onChange, extras = [], countryOptions = [] }: { state: LayerState; onChange: (s: LayerState) => void; extras?: ExtraSource[]; countryOptions?: CountryOption[] }) {
   const set = (patch: Partial<LayerState>) => onChange({ ...state, ...patch });
   const toggle = (id: LayerId) => set({ visible: { ...state.visible, [id]: !state.visible[id] } });
   const moreOn = MORE_LAYERS.filter((l) => state.visible[l.id]).length + (state.showInactive ? 1 : 0);
@@ -144,7 +148,7 @@ export function LayersPanel({ state, onChange, extras = [] }: { state: LayerStat
           <div className="kicker filters-kicker">
             Filters
             {filters > 0 && (
-              <button className="link-btn small" onClick={() => set({ minProductionKboed: 0, minAreaKm2: 0 })}>Reset</button>
+              <button className="link-btn small" onClick={() => set({ minProductionKboed: 0, minAreaKm2: 0, countries: [] })}>Reset</button>
             )}
           </div>
           <label className="filter-control">
@@ -156,6 +160,8 @@ export function LayersPanel({ state, onChange, extras = [] }: { state: LayerStat
             <input type="range" min="0" max="5000" step="25" value={state.minAreaKm2} onChange={(e) => set({ minAreaKm2: Number(e.target.value) })} />
           </label>
           <div className="small muted">Fields without polygon geometry remain visible.</div>
+
+          {countryOptions.length > 1 && <CountryFilter state={state} set={set} options={countryOptions} />}
 
           {extras.length > 0 && (
             <details className="more-layers">
@@ -207,5 +213,40 @@ export function LayersPanel({ state, onChange, extras = [] }: { state: LayerStat
         </>
       )}
     </div>
+  );
+}
+
+/** Show only some countries of the selected regions (e.g. Netherlands and Denmark in "Rest of Europe"). */
+function CountryFilter({ state, set, options }: { state: LayerState; set: (patch: Partial<LayerState>) => void; options: CountryOption[] }) {
+  const picked = new Set(state.countries ?? []);
+  const [q, setQ] = useState('');
+  const toggle = (code: string) => {
+    const next = new Set(picked);
+    if (next.has(code)) next.delete(code);
+    else next.add(code);
+    set({ countries: [...next] });
+  };
+  const shown = q.trim() ? options.filter((o) => o.name.toLowerCase().includes(q.trim().toLowerCase())) : options;
+  return (
+    <details className="more-layers country-filter" open={picked.size > 0}>
+      <summary>
+        Countries <span className="muted small">· {picked.size ? `${picked.size} of ${options.length}` : `all ${options.length}`}</span>
+      </summary>
+      {options.length > 8 && (
+        <input className="country-search" type="search" placeholder="Find a country…" value={q} onChange={(e) => setQ(e.target.value)} />
+      )}
+      <div className="country-list">
+        {shown.map((o) => (
+          <label key={o.code} className="country-row">
+            <input type="checkbox" checked={picked.has(o.code)} onChange={() => toggle(o.code)} />
+            <span>{o.name}</span>
+            <span className="muted small">{o.oe12 > 0 ? `${fmt(msm3ToKboed(o.oe12, 365), 0)} kboe/d` : ''}</span>
+          </label>
+        ))}
+      </div>
+      {picked.size > 0 && (
+        <button className="link-btn small" onClick={() => set({ countries: [] })}>Show all countries</button>
+      )}
+    </details>
   );
 }

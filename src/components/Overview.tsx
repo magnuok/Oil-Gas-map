@@ -11,9 +11,12 @@ interface Props {
   onChangeRegion?: () => void;
   /** phones: invite the user to try "Near me" (until they use it or say no) */
   nearMe?: { onStart: () => void; onDismiss: () => void } | null;
+  /** the map is limited to some countries (Layers → Filters → Countries) */
+  countryFilter?: { names: string[]; oe12: number; of: number } | null;
+  onClearCountries?: () => void;
 }
 
-export default function Overview({ summary, onPick, onChangeRegion, nearMe }: Props) {
+export default function Overview({ summary, onPick, onChangeRegion, nearMe, countryFilter, onClearCountries }: Props) {
   if (!summary) return <div className="panel-body muted">Loading…</div>;
   const l = summary.last12;
   const kboed = msm3ToKboed(l.oe, 365);
@@ -32,6 +35,16 @@ export default function Overview({ summary, onPick, onChangeRegion, nearMe }: Pr
             <button className="btn primary" onClick={nearMe.onStart}>Show near me</button>
             <button className="btn" onClick={nearMe.onDismiss}>Not now</button>
           </div>
+        </div>
+      )}
+      {countryFilter && (
+        <div className="country-banner">
+          <div>
+            <b>{countryFilter.names.length <= 3 ? countryFilter.names.join(', ') : `${countryFilter.names.length} of ${countryFilter.of} countries`}</b>
+            <span className="muted small"> · {fmt(msm3ToKboed(countryFilter.oe12, 365), 0)} kboe/d last 12 months</span>
+          </div>
+          <div className="small muted">The map shows only these countries; the figures below are for the whole region.</div>
+          {onClearCountries && <button className="link-btn small" onClick={onClearCountries}>Show all countries</button>}
         </div>
       )}
       <div className="kicker">Region</div>

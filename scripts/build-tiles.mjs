@@ -65,7 +65,7 @@ const LAYERS = {
 /** Properties used by src/map/layers.ts (styles, filters) and MapView (hover) – everything else stays in the lookup. */
 const TILE_PROPS = new Set([
   'id', 'kind', 'name', 'region', 'src', 'sup', 'category', 'processing', 'active', 'startup', 'status', 'hc', 'oe12', 'areaKm2',
-  'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator',
+  'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator', 'country',
 ]);
 
 /**
@@ -113,6 +113,7 @@ export async function build({ ifMissing = false } = {}) {
   const counts = {};
   for (const region of regions) {
     const lookup = { main: [], wells: [] };
+    const countryOfField = new Map();
     // layer sources first: which base features they replace (`supersedes`)
     const extra = {};
     const supersededBy = new Map();
@@ -129,6 +130,9 @@ export async function build({ ifMissing = false } = {}) {
       for (const f of [...base, ...(extra[layer] ?? [])]) {
         if (!f.geometry) continue;
         const p = { ...f.properties, region };
+        // production bubbles carry a subset of the field's properties – give them its country (country filter)
+        if (layer === 'fields' && p.country) countryOfField.set(p.id, p.country);
+        if (p.country == null && countryOfField.has(p.id)) p.country = countryOfField.get(p.id);
         if (supersededBy.has(p.id)) p.sup = supersededBy.get(p.id);
         delete p.supersedes;
         const props = {};

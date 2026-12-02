@@ -301,6 +301,8 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     if (disabled.length) scope.push(['!', ['in', ['coalesce', ['get', 'src'], ''], ['literal', disabled]]]);
     // a feature replaced by a layer source that is on (e.g. an unnamed satellite platform)
     scope.push(['!', ['in', ['coalesce', ['get', 'sup'], ''], ['literal', active]]]);
+    const countries = layersRef.current.countries ?? [];
+    if (countries.length) scope.push(['in', ['coalesce', ['get', 'country'], ''], ['literal', countries]]);
     const own = (layer as { filter?: unknown }).filter;
     if (own) scope.push(own);
     return { ...layer, source: sourceOf(src), 'source-layer': src, filter: scope as FilterSpecification } as T;

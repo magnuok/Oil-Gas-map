@@ -64,6 +64,8 @@ export interface Summary {
   productionCutoff: string;
   /** Caveats about the data (coverage, estimates …) */
   note?: string;
+  /** production last 12 months per country (ISO code → MSm³ o.e.), in multi-country regions */
+  perCountry?: Record<string, number>;
   counts: Record<string, number>;
   last12: { oil: number; gas: number; ngl: number; cond: number; oe: number };
   yearly: { y: number; oil: number; gas: number; ngl: number; cond: number; oe: number; partial: boolean; months: number }[];
@@ -93,6 +95,8 @@ export interface LayerState {
   fieldColor: 'hc' | 'production';
   showInactive: boolean;
   basemap: 'dark' | 'light';
+  /** ISO codes of the countries shown (empty = all countries of the selected regions) */
+  countries: string[];
   /** supplementary layer sources switched off by the user (id → false); missing = on */
   sources: Record<string, boolean>;
   /** what is under the data: the vector map or satellite imagery (Google Earth style) */

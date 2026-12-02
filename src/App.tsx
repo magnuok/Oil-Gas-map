@@ -21,6 +21,7 @@ import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
 import { useIsMobile } from './lib/useMobile';
 import { useSheet } from './lib/sheet';
 import { loadExtraSources, type ExtraSource } from './lib/extras';
+import { countryName, type CountryOption } from './lib/countryNames';
 import { loadLookup, loadTileIndex, lookupFeature, tilesUrl, type TileIndex } from './lib/tiles';
 import { invalidateData, loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
 import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
@@ -43,6 +44,7 @@ const DEFAULT_LAYERS: LayerState = {
   showInactive: false,
   basemap: 'light',
   sources: {},
+  countries: [],
   imagery: 'map',
   minProductionKboed: 0,
   minAreaKm2: 0,
@@ -75,7 +77,7 @@ const EVENT_HOLD_MS = 2500;
 function loadLayerPrefs(): LayerState {
   try {
     const s = JSON.parse(localStorage.getItem('ogm.layers') ?? 'null');
-    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world }, sources: { ...s.sources } };
+    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world }, sources: { ...s.sources }, countries: Array.isArray(s.countries) ? s.countries : [] };
   } catch {
     /* ignore */
   }
@@ -96,6 +98,8 @@ export default function App() {
   regionsRef.current = regions;
   const [layers, setLayers] = useState<LayerState>(loadLayerPrefs);
   const [summary, setSummary] = useState<Summary | null>(null);
+  /** the per-region summaries behind `summary` – their per-country production feeds the country filter */
+  const [regionSummaries, setRegionSummaries] = useState<Summary[]>([]);
   const [companies, setCompanies] = useState<CompaniesFile | null>(null);
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
@@ -137,6 +141,26 @@ export default function App() {
   }, [dataVersion]);
   const activeExtras = useMemo(() => extraSources.filter((e) => layers.sources[e.id] !== false), [extraSources, layers.sources]);
   // layer sources that cover a selected region – listed as switches in the Layers panel
+  // countries of the selected regions, largest producer first (national regions are one country each)
+  const countryOptions = useMemo<CountryOption[]>(() => {
+    const oe = new Map<string, number>();
+    for (const s of regionSummaries) {
+      const per = s.perCountry && Object.keys(s.perCountry).length ? Object.entries(s.perCountry) : [[s.country, s.last12?.oe ?? 0] as [string, number]];
+      for (const [code, v] of per) if (/^[A-Z]{2}$/.test(code)) oe.set(code, (oe.get(code) ?? 0) + (Number(v) || 0));
+    }
+    return [...oe].map(([code, v]) => ({ code, name: countryName(code), oe12: v })).sort((a, b) => b.oe12 - a.oe12 || a.name.localeCompare(b.name));
+  }, [regionSummaries]);
+  // forget countries that are no longer in the selected regions
+  useEffect(() => {
+    if (!countryOptions.length || !layers.countries.length) return;
+    const keep = layers.countries.filter((c) => countryOptions.some((o) => o.code === c));
+    if (keep.length !== layers.countries.length) setLayers((l) => ({ ...l, countries: keep }));
+  }, [countryOptions, layers.countries]);
+  const countryFilter = useMemo(() => {
+    if (!layers.countries.length) return null;
+    const picked = countryOptions.filter((o) => layers.countries.includes(o.code));
+    return { names: picked.map((o) => o.name), oe12: picked.reduce((a, o) => a + o.oe12, 0), of: countryOptions.length };
+  }, [layers.countries, countryOptions]);
   const regionExtras = useMemo(() => extraSources.filter((e) => regions.some((r) => e.regions.includes(r))), [extraSources, regions]);
   const disabledSources = useMemo(() => extraSources.filter((e) => layers.sources[e.id] === false).map((e) => e.id), [extraSources, layers.sources]);
   // vector tiles + lookup files (scripts/build-tiles.mjs); the version is part of every URL
@@ -206,6 +230,7 @@ export default function App() {
   useEffect(() => {
     let active = true;
     Promise.all(regions.map((id) => loadSummary(id)))
+      .then((files) => { if (active) setRegionSummaries(files); return files; })
       .then((files) => { if (active) setSummary(mergeSummaries(files, ALL_REGION_IDS.every((id) => regions.includes(id)) ? 'Whole world' : undefined)); })
       .catch((error) => { console.error('Unable to load regional summaries', error); if (active) setSummary(null); });
     return () => { active = false; };
@@ -730,6 +755,7 @@ export default function App() {
             <Search
               index={index.current}
               hiddenSources={disabledSources}
+              countries={layers.countries}
               onPick={pick}
               onFocus={() => {
                 setLookupWanted(true);
@@ -769,7 +795,7 @@ export default function App() {
                 <h2>Layers</h2>
                 <button className="btn small" onClick={() => setOverlay(null)}>Done</button>
               </div>
-              <LayersPanel state={layers} onChange={setLayers} extras={regionExtras} />
+              <LayersPanel state={layers} onChange={setLayers} extras={regionExtras} countryOptions={countryOptions} />
             </div>
           ) : tab === 'history' ? (
             <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={showField} />
@@ -810,6 +836,8 @@ export default function App() {
           ) : (
             <Overview
               summary={summary}
+              countryFilter={countryFilter}
+              onClearCountries={() => setLayers((l) => ({ ...l, countries: [] }))}
               onPick={pick}
               onChangeRegion={openRegionPicker}
               nearMe={mobile && !nearPromptDismissed && geo.status === 'off' ? { onStart: () => { dismissNearPrompt(); onLocate(); }, onDismiss: dismissNearPrompt } : null}
@@ -818,7 +846,7 @@ export default function App() {
         </div>
       </aside>
 
-      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} extras={regionExtras} />
+      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} extras={regionExtras} countryOptions={countryOptions} />
 
       {historyOn && (
         <TimelineBar

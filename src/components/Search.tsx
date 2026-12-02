@@ -12,7 +12,7 @@ const LABEL: Record<string, string> = {
   flare: 'Gas flaring',
 };
 
-export default function Search({ index, hiddenSources = [], onPick, onFocus }: { index: Map<string, GeoJSON.Feature>; hiddenSources?: string[]; onPick: (id: string) => void; onFocus?: () => void }) {
+export default function Search({ index, hiddenSources = [], countries = [], onPick, onFocus }: { index: Map<string, GeoJSON.Feature>; hiddenSources?: string[]; countries?: string[]; onPick: (id: string) => void; onFocus?: () => void }) {
   const [q, setQ] = useState('');
   const [focus, setFocus] = useState(false);
 
@@ -23,6 +23,7 @@ export default function Search({ index, hiddenSources = [], onPick, onFocus }: {
     for (const f of index.values()) {
       const p = f.properties as BaseProps;
       if (p.src && hiddenSources.includes(String(p.src))) continue;
+      if (countries.length && p.country && !countries.includes(String(p.country))) continue;
       const n = String(p.name ?? '').toLowerCase();
       const i = n.indexOf(s);
       if (i < 0) continue;
@@ -30,7 +31,7 @@ export default function Search({ index, hiddenSources = [], onPick, onFocus }: {
     }
     return out.sort((a, b) => a.score - b.score).slice(0, 12).map((x) => x.p);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, index, index.size, hiddenSources.join(',')]);
+  }, [q, index, index.size, hiddenSources.join(','), countries.join(',')]);
 
   const choose = (id: string) => {
     onPick(id);
