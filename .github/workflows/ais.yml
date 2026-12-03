@@ -11,16 +11,18 @@ name: Live tankers (AIS)
 #                                                                (Norwegian waters incl. the shelf – shuttle tankers)
 # Either source alone works. Without any of them the job does nothing.
 #
-# Cost: every run uses ~10 runner minutes. Public repositories run Actions for free; on a private
-# repository hourly runs use ~7 000 of the monthly minutes – make the schedule sparser there.
+# Cost (sized for the 2 000 free Actions minutes a month of a private repository on GitHub Free; public
+# repositories are free anyway): every 4 hours = ~180 runs a month. A run checks out only the scripts and the
+# loading sites and takes ~1 billed minute with BarentsWatch alone (~180 min/month), ~5 with aisstream's
+# 4-minute listen added (~900 min/month). Change the cron line or AIS_MINUTES with that budget in mind.
 on:
   schedule:
-    - cron: '7 * * * *' # hourly (GitHub may start scheduled runs late under load)
+    - cron: '7 */4 * * *' # every 4 hours (GitHub may start scheduled runs late under load)
   workflow_dispatch:
     inputs:
       minutes:
         description: 'Minutes to listen to the aisstream.io feed'
-        default: '8'
+        default: '4'
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     env:
       R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
@@ -49,8 +51,17 @@ jobs:
             echo "::notice::Live tankers are not configured (R2 bucket + an AIS source) – skipping"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+      # only what the collector needs – not the ~230 MB of region snapshots
       - if: steps.cfg.outputs.skip != 'true'
         uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /scripts/
+            /public/data/*/facilities.geojson
+            /public/data/extra/ogim/
       - if: steps.cfg.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
@@ -62,6 +73,6 @@ jobs:
       - if: steps.cfg.outputs.skip != 'true'
         run: node scripts/r2.mjs pull-live
       - if: steps.cfg.outputs.skip != 'true'
-        run: node scripts/fetch-ais.mjs --minutes ${{ inputs.minutes || '8' }}
+        run: node scripts/fetch-ais.mjs --minutes ${{ inputs.minutes || vars.AIS_MINUTES || '4' }}
       - if: steps.cfg.outputs.skip != 'true'
         run: node scripts/r2.mjs push-live

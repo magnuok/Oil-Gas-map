@@ -18,13 +18,13 @@
  *
  * Sources (either or both; configured with environment variables, never committed):
  *   AISSTREAM_API_KEY                         aisstream.io – free WebSocket feed of terrestrial AIS stations
- *                                              worldwide; this script listens for --minutes (default 10)
+ *                                              worldwide; this script listens for --minutes (default 4)
  *   BARENTSWATCH_CLIENT_ID / _CLIENT_SECRET   BarentsWatch / Norwegian Coastal Administration – latest position of
  *                                              every ship in Norwegian waters incl. the shelf (shuttle tankers!);
  *                                              register an "AIS" client at https://www.barentswatch.no/minside/
  *
  * Each run merges with the previous output (static data, visits, 48 h tracks), so run it repeatedly –
- * .github/workflows/ais.yml does so every 30 minutes and publishes to R2 (scripts/r2.mjs push-live).
+ * .github/workflows/ais.yml does so every 4 hours and publishes to R2 (scripts/r2.mjs push-live).
  *
  *   node scripts/fetch-ais.mjs [--minutes 10] [--out public/data/ais]
  */
@@ -243,10 +243,14 @@ function visit(v, sites) {
   const slow = (v.sog ?? 0) <= STOP_KNOTS || v.ns === 1 || v.ns === 5;
   const site = slow ? sites.nearest(v.lon, v.lat) : null;
   if (site) {
-    if (v.at?.s === site.id) v.at.l = v.ts;
-    else {
+    // stopped (not just slow) – one such report is enough for a call when reports are hours apart
+    const still = (v.sog ?? 0) <= 0.5 || v.ns === 1 || v.ns === 5;
+    if (v.at?.s === site.id) {
+      v.at.l = v.ts;
+      if (still) v.at.st = true;
+    } else {
       closeVisit(v);
-      v.at = { s: site.id, n: site.name, k: site.kind, a: v.ts, l: v.ts, da: v.d ?? null };
+      v.at = { s: site.id, n: site.name, k: site.kind, a: v.ts, l: v.ts, da: v.d ?? null, ...(still ? { st: true } : {}) };
     }
     // a "tanker" that never leaves an offshore unit's position is the unit itself (FSO/FSU on AIS)
     if (site.kind === 'offshore' && v.ts - v.at.a > 10 * 86400) v.unit = true;
@@ -257,10 +261,10 @@ function visit(v, sites) {
 
 function closeVisit(v) {
   if (!v.at) return;
-  const { s, n, k, a, l, da, dd } = v.at;
+  const { s, n, k, a, l, da, dd, st } = v.at;
   v.at = null;
-  // a few minutes drifting past a site is not a call
-  if (l - a < 20 * 60) return;
+  // a few minutes drifting slowly past a site is not a call; a ship seen stopped there is
+  if (l - a < 20 * 60 && !st) return;
   v.v = [...(v.v ?? []), { s, n, k, a, d: l, da, dd: dd ?? null }].slice(-MAX_VISITS);
 }
 
@@ -424,7 +428,7 @@ async function readJson(file) {
   }
 }
 
-export async function build({ minutes = 10, out = 'public/data/ais', dataRoot = 'public/data' } = {}) {
+export async function build({ minutes = 4, out = 'public/data/ais', dataRoot = 'public/data' } = {}) {
   const apiKey = process.env.AISSTREAM_API_KEY;
   const bw = process.env.BARENTSWATCH_CLIENT_ID && process.env.BARENTSWATCH_CLIENT_SECRET;
   if (!apiKey && !bw) throw new Error('no AIS source configured: set AISSTREAM_API_KEY and/or BARENTSWATCH_CLIENT_ID + BARENTSWATCH_CLIENT_SECRET');
@@ -466,4 +470,4 @@ export async function write(state, sources, out) {
 }
 
 const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-runIfMain(import.meta.url, () => build({ minutes: Number(arg('--minutes', 10)), out: arg('--out', 'public/data/ais') }));
+runIfMain(import.meta.url, () => build({ minutes: Number(arg('--minutes', 4)), out: arg('--out', 'public/data/ais') }));

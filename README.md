@@ -57,7 +57,7 @@ more detailed as you zoom in – there is no region to pick, like Google Maps or
   draught (laden / in ballast) and its **recent calls**: stops within a few km of an FPSO/FSO/FSU, offshore loading
   buoy, oil or LNG terminal or refinery on the map, marked *loaded* or *discharged* from the draught before and
   after – i.e. where it picks up and where it delivers. Optional 48 h tracks. Data: `scripts/fetch-ais.mjs`
-  (aisstream.io worldwide and/or BarentsWatch for Norwegian waters), published hourly by `.github/workflows/ais.yml`.
+  (aisstream.io worldwide and/or BarentsWatch for Norwegian waters), published every 4 hours by `.github/workflows/ais.yml`.
 * **Satellite view**: the globe button on the map (or *Background* in the Layers panel) swaps the map for
   satellite imagery (Esri World Imagery) with place names on top – Google Earth style.
 * Map filters for minimum field production, minimum field-polygon area and minimum trade flow,
@@ -88,7 +88,7 @@ more detailed as you zoom in – there is no region to pick, like Google Maps or
 | Country comparison / choropleth | Energy Institute / U.S. EIA via Our World in Data, CC BY 4.0 | annual oil & gas production and consumption, TWh | Natural Earth 1:110m outlines (public domain) |
 | Supplementary layers (all regions) | OGIM v3.1 (EDF / MethaneSAT), CC BY 4.0 – incl. VIIRS Nightfire flare volumes | annual flared gas per site | refineries, LNG, gas plants, terminals, compressor stations, named offshore platforms, flare sites |
 | Trade flows | Energy Institute Statistical Review of World Energy (reproduced with attribution) | oil inter-area movements (crude, products; Mt/yr), gas trade by pipeline and LNG (bcm/yr) | – |
-| Live tankers | [aisstream.io](https://aisstream.io) (terrestrial AIS worldwide, free API key) and/or [BarentsWatch](https://www.barentswatch.no/) live AIS (Norwegian Coastal Administration, Norwegian waters incl. the shelf) | positions every hour, 48 h tracks, calls at loading sites | tankers only (AIS types 80–89 + gas carriers), categorised by name, size and calls |
+| Live tankers | [aisstream.io](https://aisstream.io) (terrestrial AIS worldwide, free API key) and/or [BarentsWatch](https://www.barentswatch.no/) live AIS (Norwegian Coastal Administration, Norwegian waters incl. the shelf) | positions every 4 hours, 48 h tracks, calls at loading sites | tankers only (AIS types 80–89 + gas carriers), categorised by name, size and calls |
 | History timeline | Our World in Data (Etemad & Luciani 1900–1979 via The Shift Project, Energy Institute, U.S. EIA), CC BY 4.0; U.S. EIA 1859–1899 (public domain) | annual oil & gas production per country 1859–today incl. USSR/Czechoslovakia/Yugoslavia, TWh | storyline events curated in `src/config/historyEvents.ts` |
 
 ## Run
@@ -219,7 +219,7 @@ scripts/gem-regions.mjs   country lists of the GEM regions (ids match src/config
 scripts/fetch-countries.mjs OWID/Energy Institute/EIA → annual country production & consumption
 scripts/fetch-trade.mjs   Natural Earth outlines + Energy Institute trade matrices → countries.geojson, trade.json
 scripts/fetch-ais.mjs     AIS (aisstream.io / BarentsWatch) → ais/vessels.json + tracks.json: tankers only, calls at loading sites
-.github/workflows/ais.yml hourly: listen to AIS for ~8 min, merge with the previous run, upload to R2 live/ais/
+.github/workflows/ais.yml every 4 h: read BarentsWatch / listen to aisstream for 4 min, merge with the previous run, upload to R2 live/ais/
 src/lib/ais.ts, src/map/vessels.ts, src/components/VesselDetail.tsx   tanker layer: loading, dead reckoning, icons, fact box
 scripts/fetch-history.mjs OWID (Etemad & Luciani, EI, EIA) + EIA 1859–1899 → history.json (annual production per country)
 public/data/extra/<id>/   supplementary layer per source: <region>.geojson + index.json
