@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type FilterSpecification, type GeoJSONSource, type LayerSpecification, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { BASEMAPS, INTERACTIVE_LAYERS, SATELLITE, SOURCES, buildLayers, darkMap, type SourceId } from './layers';
+import { BASEMAPS, CLUSTER_UNTIL, INTERACTIVE_LAYERS, SATELLITE, SOURCES, buildLayers, darkMap, type SourceId } from './layers';
 import type { ExtraSource } from '../lib/extras';
 import { registerPmtiles } from '../lib/tiles';
 import { loadCountries, loadCountryOutlines, loadTrade } from '../lib/data';
@@ -220,7 +220,13 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
       const f = pick(map, e.point, (layerId) => layerId !== 'world-flows-hit' && layerId !== 'history-bubbles-circle');
       if (f?.source === WORLD_SOURCES.countries) cb.current.onPickCountry((f.properties as CountryFeatureProps).code);
       else if (f?.source === HISTORY_SOURCES.events) cb.current.onPickEvent((f.properties as HistoryEventProps).id);
-      else cb.current.onSelect(f ? asProps(f) : null);
+      else if (f?.sourceLayer === 'prodclusters' && Number(f.properties.n) > 1) {
+        // a merged bubble: zoom in until its fields come apart
+        const [w, s, e, n] = String(f.properties.bb).split(',').map(Number);
+        const desktop = window.innerWidth > 800;
+        const pad = { top: desktop ? 120 : 130, bottom: desktop ? 80 : Math.min(insetRef.current + 30, window.innerHeight - 140), left: desktop ? leftRef.current + 40 : 30, right: desktop ? 80 : 30 };
+        map.fitBounds([w, s, e, n], { padding: pad, maxZoom: CLUSTER_UNTIL + 1, minZoom: Math.min(CLUSTER_UNTIL, map.getZoom() + 2) } as maplibregl.FitBoundsOptions);
+      } else cb.current.onSelect(f ? asProps(f) : null);
     });
 
     // what is in view: recomputed when the map comes to rest after a move or new tiles
@@ -612,6 +618,7 @@ function asProps(f: MapGeoJSONFeature): BaseProps {
   const p = Object.fromEntries(
     Object.entries(f.properties).map(([k, v]) => [k, typeof v === 'string' && (v.startsWith('[') || v.startsWith('{')) ? safeJson(v) : v]),
   ) as BaseProps;
+  if (f.sourceLayer === 'prodclusters') return { ...p, id: String(p.top ?? p.id), kind: 'field' };
   return f.sourceLayer === 'fieldpoints' ? { ...p, kind: 'field' } : p;
 }
 
@@ -702,6 +709,13 @@ function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub
       name: p.name,
       sub: `${fuelLabel} · produces ${twh(countryMetric(c, fuel, 'production'))} · consumes ${twh(countryMetric(c, fuel, 'consumption'))}${net == null ? '' : ` · net ${net >= 0 ? 'exporter' : 'importer'} ${twh(Math.abs(net))}`}`,
     };
+  }
+  if (f.sourceLayer === 'prodclusters') {
+    const n = Number(f.properties.n) || 1;
+    const kboed = Math.round(Number(f.properties.oe12) * 17.23);
+    return n > 1
+      ? { name: `${f.properties.name} + ${n - 1} more field${n > 2 ? 's' : ''}`, sub: `${kboed.toLocaleString('en')} kboe/d together · click to zoom in` }
+      : { name: String(f.properties.name), sub: `Field · ${kboed.toLocaleString('en')} kboe/d` };
   }
   const p = asProps(f);
   const kindLabel: Record<string, string> = {

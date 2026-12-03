@@ -110,7 +110,13 @@ features in it (48–64 per tile: production and size for fields; production fac
 then other platforms, subsea templates and compressor stations; diameter, name and length for pipelines;
 flared volume for flare sites). A feature joins the map at the first zoom where it ranks in its tile, so busy
 areas (Gulf of Mexico, Permian, North Sea) stay readable while sparse ones show their small fields early;
-by zoom 7–8 everything is in. Production bubbles keep fixed production thresholds (they also feed *Explore*),
+by zoom 7–8 everything is in. **Production bubbles** sit on the field's main processing installation (platform,
+FPSO, onshore plant – from the facilities' *belongs to field* link) where there is one, else on the field:
+production is reported per field, not per installation, so a field with several platforms keeps one bubble.
+Below zoom 7 neighbouring producing fields **merge into one bubble** with their summed production
+("Johan Sverdrup + 6 · 827 kboe/d"), biggest field first, so hubs and basins stand out; click one to zoom in
+until its fields come apart. With an Oil/Gas, production, area or country filter, or a company in focus,
+every field is shown on its own. Single bubbles keep fixed production thresholds (they also feed *Explore*),
 wells start at zoom 7, shut-down features at 8. This keeps low-zoom tiles small (largest ~135 kB).
 Zoomed out, an **infrastructure density** heatmap (active platforms & plants per 0.25° cell, log-scaled) shows
 where the hidden detail is; it fades out by zoom 7 and can be switched off under *Layers*. Measured with an iPhone profile: whole world at start

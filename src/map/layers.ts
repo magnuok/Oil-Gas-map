@@ -51,6 +51,8 @@ export const SOURCES = {
   fieldpoints: 'fieldpoints',
   /** only from supplementary layer sources (public/data/extra/flaring) */
   flares: 'flares',
+  /** production bubbles merged per hub, one set per zoom up to CLUSTER_UNTIL */
+  prodclusters: 'prodclusters',
   /** facilities per 0.25° cell, for the heatmap when zoomed out */
   density: 'density',
 } as const;
@@ -77,6 +79,10 @@ export const DOWNSTREAM = ['refinery', 'lng', 'terminal'];
 /** Layer of a facility: subsea templates and downstream plants have toggles of their own. */
 export const facilityLayer = (category: unknown): LayerId =>
   category === 'subsea' ? 'subsea' : DOWNSTREAM.includes(String(category)) ? 'downstream' : 'facilities';
+
+/** Below this zoom neighbouring production bubbles are shown merged (scripts/build-tiles.mjs clusterProduction). */
+export const CLUSTER_UNTIL = 7;
+const KBOED = 17.23; // MSm³ o.e./yr → kboe/d
 
 const match = (prop: string, colors: Record<string, string>, fallback: string): ExpressionSpecification =>
   ['match', ['get', prop], ...Object.entries(colors).flat(), fallback] as unknown as ExpressionSpecification;
@@ -157,6 +163,8 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
     time,
     ['get', 'startup'],
   );
+  // merged bubbles only carry production, name and type: with a filter or a company in focus every field is shown on its own
+  const clustered = !company && !time && (state.hcFilter ?? 'all') === 'all' && !state.minProductionKboed && !state.minAreaKm2 && !(state.countries?.length);
   const downstream = withTime(['all', ['in', ['get', 'category'], ['literal', DOWNSTREAM]], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
   // size by capacity (kboe/d): 0.8× for a small terminal, up to 1.2× for the largest refineries and LNG plants
   const capScale = ['min', 1.2, ['+', 0.8, ['/', ['coalesce', ['get', 'cap'], 0], 1000]]];
@@ -487,6 +495,58 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
         paint: { 'icon-opacity': ['case', ['get', 'active'], 1, 0.4] as unknown as ExpressionSpecification },
       },
     },
+    // --- Production bubbles merged per hub (zoomed out) ------------------------------------------------
+    ...(clustered
+      ? [
+          {
+            group: 'bubbles' as const,
+            layer: {
+              id: 'clusters-circle',
+              type: 'circle',
+              source: 'prodclusters',
+              maxzoom: CLUSTER_UNTIL,
+              filter: ['>', ['coalesce', ['get', 'oe12'], 0], 0],
+              layout: { 'circle-sort-key': ['-', 0, ['get', 'oe12']] },
+              paint: {
+                // summed production of a whole basin: smaller per unit than a single field's bubble far out, the
+                // same size as the single bubbles by the time they take over (zoom 7)
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, ['*', ['sqrt', ['get', 'oe12']], 0.9], 3, ['*', ['sqrt', ['get', 'oe12']], 1.8], 5, ['*', ['sqrt', ['get', 'oe12']], 3.2], 7, ['*', ['sqrt', ['get', 'oe12']], 6.1]],
+                'circle-color': match('hc', HC_COLORS, HC_FALLBACK),
+                'circle-opacity': hover(0.75, 0.45),
+                'circle-stroke-color': match('hc', HC_COLORS, HC_FALLBACK),
+                // a merged bubble gets a heavier outline
+                'circle-stroke-width': ['case', ['>', ['get', 'n'], 1], 2, 1.2],
+              },
+            } as LayerSpecification,
+          },
+          {
+            group: 'bubbles' as const,
+            layer: {
+              id: 'clusters-label',
+              type: 'symbol',
+              source: 'prodclusters',
+              maxzoom: CLUSTER_UNTIL,
+              minzoom: 2.5,
+              // the biggest hubs first, more as you zoom in
+              filter: ['any', ['>', ['get', 'oe12'], 40], ['all', ['>=', ['zoom'], 3.5], ['>', ['get', 'oe12'], 12]], ['all', ['>=', ['zoom'], 4.5], ['>', ['get', 'oe12'], 3]]],
+              layout: {
+                'text-field': [
+                  'concat',
+                  ['get', 'name'],
+                  ['case', ['>', ['get', 'n'], 1], ['concat', ' + ', ['to-string', ['-', ['get', 'n'], 1]]], ''],
+                  '\n',
+                  ['to-string', ['round', ['*', ['get', 'oe12'], KBOED]]],
+                  ' kboe/d',
+                ],
+                'text-size': 10.5,
+                'text-font': textFont,
+                'text-optional': true,
+              },
+              paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.4 },
+            } as LayerSpecification,
+          },
+        ]
+      : []),
     // --- Production bubbles (field label points) ---------------------------
     {
       group: 'bubbles',
@@ -494,6 +554,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
         id: 'bubbles-circle',
         type: 'circle',
         source: 'fieldpoints',
+        ...(clustered ? { minzoom: CLUSTER_UNTIL } : {}),
         filter: [
           'all',
           ['>', ['coalesce', ['get', 'oe12'], 0], 0],
@@ -521,7 +582,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
         id: 'bubbles-label',
         type: 'symbol',
         source: 'fieldpoints',
-        minzoom: 4.5,
+        minzoom: clustered ? CLUSTER_UNTIL : 4.5,
         filter: [
           'all',
           ['>', ['coalesce', ['get', 'oe12'], 0], 3],
@@ -580,6 +641,8 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
 
 /** Click priority: points first, then lines, then polygons. */
 export const INTERACTIVE_LAYERS = [
+  // merged bubbles (only below zoom 7) first: a click zooms in until the platforms under them come apart
+  'clusters-circle',
   'facilities-icon',
   'downstream-icon',
   'subsea-icon',

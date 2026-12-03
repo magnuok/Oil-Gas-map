@@ -62,6 +62,8 @@ const LAYERS = {
   licences: { file: 'licences', minzoom: () => 3 },
   grid: { file: 'quadrants', minzoom: () => 3, noLookup: true },
   flares: { file: null, minzoom: (p) => (p.latest >= 200 ? 0 : p.latest >= 20 ? 2 : p.latest >= 2 ? 4 : 6) },
+  // production bubbles merged per hub when zoomed out (one feature set per zoom 0–CLUSTER_MAX_ZOOM, see clusterProduction)
+  prodclusters: { file: null, minzoom: () => 0, noLookup: true },
   // installation density, pre-aggregated per DENSITY_CELL° cell – drawn as a heatmap when zoomed out
   density: { file: null, minzoom: () => 0, maxzoom: 7, noLookup: true },
 };
@@ -139,13 +141,96 @@ function rankedMinzooms(items, { perTile, maxZoom }) {
   return out;
 }
 
+/**
+ * Production is reported per field, but offshore it is the platform or FPSO that produces: a field's bubble
+ * sits on its main processing installation (from the facilities' "belongs to field" link) when there is one
+ * within reach of the field, else on the field itself.
+ */
+const HOST_RANK = { floater: 4, ship: 4, fixed: 3, onshore: 2 };
+function fieldHosts(fields, facilities) {
+  const fieldOf = new Map(); // npdid → { id, bbox }
+  for (const f of fields) if (f.properties.npdid != null && f.geometry) fieldOf.set(String(f.properties.npdid), { id: f.properties.id, b: bboxOf(f.geometry) });
+  const best = new Map(); // field id → { coords, rank }
+  for (const f of facilities) {
+    const p = f.properties;
+    if (!p.processing || p.active === false || p.belongsToKind !== 'FIELD' || f.geometry?.type !== 'Point' || !(p.category in HOST_RANK)) continue;
+    const field = fieldOf.get(String(p.belongsToNpdid));
+    if (!field) continue;
+    const [lon, lat] = f.geometry.coordinates;
+    const { b } = field;
+    // a link to a far-away plant (an onshore terminal of an offshore field) does not move the bubble
+    if (lon < b[0] - 0.3 || lon > b[2] + 0.3 || lat < b[1] - 0.3 || lat > b[3] + 0.3) continue;
+    const rank = HOST_RANK[p.category] * 1e5 - (Date.parse(p.startup ?? '') / 864e5 || 0); // earliest of the best kind
+    const cur = best.get(field.id);
+    if (!cur || rank > cur.rank) best.set(field.id, { coords: [lon, lat], rank, name: p.name });
+  }
+  return best;
+}
+
+/**
+ * Zoomed out, producing fields close to each other merge into one bubble with their summed production –
+ * the hubs and basins stand out instead of hundreds of overlapping circles. Greedy, biggest first: a field
+ * joins the bubble of a bigger one within CLUSTER_RADIUS pixels, so a bubble sits on its largest field.
+ */
+const CLUSTER_MAX_ZOOM = 6;
+const CLUSTER_RADIUS = 36; // px at 512 px tiles
+function clusterProduction(points, z) {
+  const scale = 512 * 2 ** z;
+  const px = (lon, lat) => {
+    const la = Math.max(-85, Math.min(85, lat)) * (Math.PI / 180);
+    return [((lon + 180) / 360) * scale, ((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2) * scale];
+  };
+  const grid = new Map();
+  const clusters = [];
+  for (const pt of [...points].sort((a, b) => b.oe12 - a.oe12)) {
+    const [x, y] = px(pt.lon, pt.lat);
+    const gx = Math.floor(x / CLUSTER_RADIUS), gy = Math.floor(y / CLUSTER_RADIUS);
+    let host = null, d2 = CLUSTER_RADIUS ** 2;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const c of grid.get(`${gx + i}|${gy + j}`) ?? []) {
+        const d = (c.x - x) ** 2 + (c.y - y) ** 2;
+        if (d <= d2) { d2 = d; host = c; }
+      }
+    }
+    if (host) {
+      host.members.push(pt);
+      continue;
+    }
+    const c = { x, y, top: pt, members: [pt] };
+    clusters.push(c);
+    const k = `${gx}|${gy}`;
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(c);
+  }
+  return clusters.map(({ top, members }) => {
+    const n = members.length;
+    const oe12 = members.reduce((s, m) => s + m.oe12, 0);
+    const countries = new Set(members.map((m) => m.country ?? ''));
+    const props = {
+      id: n === 1 ? top.id : `cl${z}-${top.id}`,
+      top: top.id,
+      name: top.name,
+      n,
+      oe12: Math.round(oe12 * 1e4) / 1e4,
+      hc: top.hc,
+      region: top.region,
+      country: countries.size === 1 ? [...countries][0] : '',
+    };
+    if (n > 1) {
+      const lons = members.map((m) => m.lon), lats = members.map((m) => m.lat);
+      props.bb = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)].map((v) => Math.round(v * 1e3) / 1e3).join(',');
+    }
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: [top.lon, top.lat] }, properties: props };
+  });
+}
+
 /** Installation density: a point per cell with the number of active facilities in it. */
 const DENSITY_CELL = 0.25;
 const DENSITY_SKIP = new Set(['landfall', 'wind', 'other']);
 /** Properties used by src/map/layers.ts (styles, filters) and MapView (hover) – everything else stays in the lookup. */
 const TILE_PROPS = new Set([
   'id', 'kind', 'name', 'region', 'src', 'sup', 'category', 'processing', 'active', 'startup', 'status', 'hc', 'oe12', 'areaKm2',
-  'cap', 'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator', 'country',
+  'cap', 'n', 'top', 'bb', 'host', 'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator', 'country',
 ]);
 
 /**
@@ -212,8 +297,8 @@ export async function build({ ifMissing = false } = {}) {
 
   // ---- collect features per source layer, grouped by minimum zoom ----------------------------
   const groups = new Map(); // `${layer}|${minzoom}` → features
-  const add = (layer, f, minzoom) => {
-    const k = `${layer}|${minzoom}`;
+  const add = (layer, f, minzoom, maxzoom = LAYERS[layer].maxzoom ?? MAX_ZOOM) => {
+    const k = `${layer}|${minzoom}|${maxzoom}`;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(f);
   };
@@ -221,6 +306,8 @@ export async function build({ ifMissing = false } = {}) {
   /** features of the ranked layers, tiled once every region is read (ranking crosses region borders) */
   const ranked = Object.fromEntries(Object.keys(RANKED).map((l) => [l, []]));
   const density = new Map(); // cell key → count
+  const producing = []; // producing fields at their bubble position, for clusterProduction
+  let anchored = 0;
   /** slim global search index: named features of every region + companies (see searchRecord) */
   const search = [];
   const companies = new Map();
@@ -237,12 +324,19 @@ export async function build({ ifMissing = false } = {}) {
       extra[src.target] = [...(extra[src.target] ?? []), ...fc.features.map((f) => ({ ...f, properties: { ...f.properties, src: src.id } }))];
       for (const f of fc.features) for (const id of f.properties.supersedes ?? []) supersededBy.set(id, src.id);
     }
+    const readBase = async (name) => (existsSync(path.join(DATA, region, `${name}.geojson`)) ? (await readJson(path.join(DATA, region, `${name}.geojson`))).features : []);
+    const hosts = fieldHosts(await readBase('fields'), await readBase('facilities'));
     for (const [layer, spec] of Object.entries(LAYERS)) {
       const file = spec.file && path.join(DATA, region, `${spec.file}.geojson`);
       const base = file && existsSync(file) ? (await readJson(file)).features : [];
-      for (const f of [...base, ...(extra[layer] ?? [])]) {
+      for (let f of [...base, ...(extra[layer] ?? [])]) {
         if (!f.geometry) continue;
         const p = { ...f.properties, region };
+        if (layer === 'fieldpoints' && hosts.has(p.id)) {
+          f = { ...f, geometry: { type: 'Point', coordinates: hosts.get(p.id).coords } };
+          p.host = hosts.get(p.id).name;
+          anchored++;
+        }
         // production bubbles carry a subset of the field's properties – give them its country (country filter)
         if (layer === 'fields' && p.country) countryOfField.set(p.id, p.country);
         if (p.country == null && countryOfField.has(p.id)) p.country = countryOfField.get(p.id);
@@ -263,6 +357,10 @@ export async function build({ ifMissing = false } = {}) {
           density.set(k, (density.get(k) ?? 0) + 1);
         }
         counts[layer] = (counts[layer] ?? 0) + 1;
+        if (layer === 'fieldpoints' && Number(p.oe12) > 0 && !p.sup && f.geometry.type === 'Point') {
+          const [lon, lat] = f.geometry.coordinates;
+          producing.push({ id: p.id, name: p.name, oe12: Number(p.oe12), hc: p.hc, region, country: p.country, lon, lat });
+        }
         if (!spec.noLookup) {
           const lp = Object.fromEntries(Object.entries(p).filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
           const b = bboxOf(f.geometry);
@@ -328,17 +426,25 @@ export async function build({ ifMissing = false } = {}) {
     add('density', { type: 'Feature', geometry: { type: 'Point', coordinates: [(cx + 0.5) * DENSITY_CELL, (cy + 0.5) * DENSITY_CELL] }, properties: { n } }, 0);
   }
   counts.density = density.size;
+  log(`production bubbles: ${anchored} placed on their main installation`);
+  const clusterSizes = [];
+  for (let z = 0; z <= CLUSTER_MAX_ZOOM; z++) {
+    const cl = clusterProduction(producing, z);
+    for (const f of cl) add('prodclusters', f, z, z);
+    clusterSizes.push(`z${z} ${cl.length}`);
+  }
+  log(`production bubbles merged: ${producing.length} fields → ${clusterSizes.join(', ')}`);
 
   log(`features: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 
   // ---- tile -----------------------------------------------------------------------------------
   const allIndexes = [...groups].map(([k, features]) => {
-    const [layer, minzoom] = k.split('|');
+    const [layer, minzoom, maxzoom] = k.split('|');
     return {
       layer,
       archive: LAYERS[layer].archive ?? 'atlas',
       minzoom: Number(minzoom),
-      maxzoom: LAYERS[layer].maxzoom ?? MAX_ZOOM,
+      maxzoom: Number(maxzoom),
       vt: geojsonvt({ type: 'FeatureCollection', features }, { maxZoom: MAX_ZOOM, indexMaxZoom: 5, indexMaxPoints: 50000, tolerance: 3, extent: 4096, buffer: 64 }),
     };
   });
