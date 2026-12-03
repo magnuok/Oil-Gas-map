@@ -11,13 +11,15 @@ name: Live tankers (AIS)
 #                                                                (Norwegian waters incl. the shelf – shuttle tankers)
 # Either source alone works. Without any of them the job does nothing.
 #
-# Cost (sized for the 2 000 free Actions minutes a month of a private repository on GitHub Free; public
-# repositories are free anyway): every 4 hours = ~180 runs a month. A run checks out only the scripts and the
-# loading sites and takes ~1 billed minute with BarentsWatch alone (~180 min/month), ~5 with aisstream's
-# 4-minute listen added (~900 min/month). Change the cron line or AIS_MINUTES with that budget in mind.
+# Cost: Actions are free for public repositories, so a public repository updates every hour. A private one
+# (GitHub Free: 2 000 minutes a month) automatically drops to every 4 hours = ~180 runs a month: the in-between
+# hours are skipped at job level, which costs nothing. A run checks out only the scripts and the loading sites
+# and takes ~1 billed minute with BarentsWatch alone (~180 min/month private), ~5 with aisstream's 4-minute
+# listen added (~900 min/month private). Keep that budget in mind when changing the schedule or AIS_MINUTES.
 on:
   schedule:
-    - cron: '7 */4 * * *' # every 4 hours (GitHub may start scheduled runs late under load)
+    - cron: '7 */4 * * *' # every 4 hours – always (GitHub may start scheduled runs late under load)
+    - cron: '7 1-3,5-7,9-11,13-15,17-19,21-23 * * *' # the hours in between – public repositories only
   workflow_dispatch:
     inputs:
       minutes:
@@ -33,6 +35,8 @@ concurrency:
 
 jobs:
   collect:
+    # the in-between hours only run while the repository is public (free minutes)
+    if: github.event_name != 'schedule' || github.event.schedule == '7 */4 * * *' || github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:

@@ -24,7 +24,7 @@
  *                                              register an "AIS" client at https://www.barentswatch.no/minside/
  *
  * Each run merges with the previous output (static data, visits, 48 h tracks), so run it repeatedly –
- * .github/workflows/ais.yml does so every 4 hours and publishes to R2 (scripts/r2.mjs push-live).
+ * .github/workflows/ais.yml does so hourly (4-hourly from a private repository) and publishes to R2 (scripts/r2.mjs push-live).
  *
  *   node scripts/fetch-ais.mjs [--minutes 10] [--out public/data/ais]
  */

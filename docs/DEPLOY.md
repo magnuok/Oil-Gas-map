@@ -85,7 +85,7 @@ refresh takes ~15–20).
 
 The *Tankers* layer reads `live/ais/vessels.json` (and `tracks.json` when tracks are shown) from the bucket –
 outside the versioned data, so it can change every few hours without a new data version.
-`.github/workflows/ais.yml` runs every 4 hours: it downloads the previous run (`node scripts/r2.mjs pull-live`), reads
+`.github/workflows/ais.yml` runs every hour while the repository is public, every 4 hours when it is private: it downloads the previous run (`node scripts/r2.mjs pull-live`), reads
 BarentsWatch and/or listens to aisstream.io for 4 minutes (`scripts/fetch-ais.mjs`), keeps the oil & gas tankers,
 records their calls at loading sites and uploads the result (`push-live`, cached for 2 minutes). It needs the R2
 settings above plus at least one AIS source:
@@ -99,8 +99,9 @@ settings above plus at least one AIS source:
 
 Without an AIS source the workflow skips (a few seconds).
 
-**Free-tier budget.** GitHub Free includes 2 000 Actions minutes a month for private repositories (public ones are
-free); every job is rounded up to whole minutes. The schedule is sized for that: ~180 runs a month, a sparse
+**Free-tier budget.** Actions are free for public repositories – then the workflow runs hourly. GitHub Free includes
+2 000 Actions minutes a month for private repositories, every job rounded up to whole minutes; a private repository
+automatically gets only the 4-hourly runs (the in-between hours are skipped at job level, at no cost): ~180 runs a month, a sparse
 checkout (scripts + loading sites only) and ~1 billed minute per run with BarentsWatch alone (≈ 180 min/month),
 ~5 with aisstream added (≈ 900 min/month) – leaving room for the deploys and the monthly data refresh. Hourly
 runs would cost ~4× that; check *Settings → Billing → Usage* before making the schedule denser.
