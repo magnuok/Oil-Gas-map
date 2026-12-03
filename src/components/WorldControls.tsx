@@ -1,22 +1,5 @@
-import type { MapMode, WorldFuel, WorldLayers, WorldMetric } from '../types';
+import type { WorldFuel, WorldLayers, WorldMetric } from '../types';
 import { BALANCE_RAMP, FLOW_COLORS, VOLUME_RAMP } from '../map/world';
-
-const MODES: { id: MapMode; label: string; hint: string }[] = [
-  { id: 'regions', label: 'Infrastructure', hint: 'fields, platforms, pipelines …' },
-  { id: 'world', label: 'World energy', hint: 'country production/consumption and trade flows only' },
-  { id: 'both', label: 'Both', hint: 'world layers underneath the infrastructure' },
-];
-
-/** Switches between the regional infrastructure layers and the global energy layers (or shows both). */
-export function MapModeControl({ mode, onChange }: { mode: MapMode; onChange: (mode: MapMode) => void }) {
-  return (
-    <div className="seg full mode-seg" role="group" aria-label="Map shows">
-      {MODES.map((m) => (
-        <button key={m.id} className={mode === m.id ? 'on' : ''} title={m.hint} onClick={() => onChange(m.id)}>{m.label}</button>
-      ))}
-    </div>
-  );
-}
 
 const METRICS: { id: WorldMetric; label: string }[] = [
   { id: 'balance', label: 'Net balance' },

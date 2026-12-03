@@ -11,9 +11,9 @@ more detailed as you zoom in – there is no region to pick, like Google Maps or
 * **Search box at the top of the map** – fields, platforms, plants, pipelines, licences, flare sites, **companies**,
   **countries** and data regions of the whole world in one list (↑/↓ + Enter work). It reads a slim global search
   index (`tiles/lookup/search.json` + `search-more.json`, ~0.4 + 0.9 MB gzipped, fetched when the box gets focus).
-* **Chips under the search box**: Oil / Gas / Producing filters and the most used layers (platforms, pipelines,
-  gas flaring, wells) one tap away; everything else is under **Layers** (top right).
-* **Rail on the left** (desktop) or **tabs in the bottom sheet** (phones): *Explore*, *Companies*, *Countries*,
+* **Chips under the search box**: Oil / Gas / Producing filters and the most used layers (fields – outlines and
+  production bubbles together –, platforms, pipelines, gas flaring, wells) one tap away; everything else is under **Layers** (top right).
+* **Rail on the left** (desktop) or **tabs in the bottom sheet** (phones): *Explore*, *Companies*, *World energy*,
   *History*, *Near me*, and *Settings*. The panel opens only when there is something to show – a tab, a click on
   the map, a search result – and closes with ✕ or by pressing the same rail button again; the map comes first.
 * **Explore = what is in view**: production, producing fields and countries, the largest fields and operators
@@ -33,12 +33,11 @@ more detailed as you zoom in – there is no region to pick, like Google Maps or
 * **Companies** tab: who produces? Treemap + ranking by equity production, operated production or
   net reserves, concentration (top-3 share, HHI). Click a company → its portfolio is highlighted on
   the map and bubbles shrink to its net share.
-* **Countries** tab and **World energy** map layers: a country choropleth coloured by net balance
+* **World energy** tab – a mode of its own, like History: opening it puts a country choropleth coloured by net balance
   (production − consumption), production or consumption for oil, gas or both, and **animated trade
   flows** (crude, oil products, pipeline gas, LNG) drawn as arcs from exporter to importer with
-  width ∝ volume. A **Map shows** switch at the top of the Layers panel (and in the Countries tab)
-  chooses between *Infrastructure*, *World energy* or *Both*, so the global layers never have to
-  compete with fields and platforms. Click a country for its production/consumption and trading
+  width ∝ volume on the map, and leaving it brings back the infrastructure map (*Keep fields & platforms on the
+  map too* shows both). Click a country for its production/consumption and trading
   partners; rank the largest producers, consumers, net exporters and net importers.
 * **Near me**: the ⦿ map button (or the *Near me* tab) uses the device's location (browser Geolocation API:
   GPS, Wi-Fi or cell) to show a live blue dot and list the fields, platforms, pipelines and discoveries within

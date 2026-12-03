@@ -5,7 +5,6 @@ import type { ExtraSource } from '../lib/extras';
 import type { CountryOption } from '../lib/countryNames';
 import { fmt, msm3ToKboed } from '../lib/format';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
-import WorldControls, { MapModeControl } from './WorldControls';
 
 /** The layers most people want – always visible. */
 const MAIN_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
@@ -90,20 +89,17 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [] 
 
   return (
     <div className="layers-panel">
-      <div className="kicker">Map shows</div>
-      <MapModeControl mode={state.mode} onChange={(mode) => set({ mode })} />
-
-      <div className="kicker layers-kicker">Background</div>
+      <div className="kicker">Background</div>
       <div className="seg full">
         <button className={state.imagery === 'map' ? 'on' : ''} onClick={() => set({ imagery: 'map' })}>Map</button>
         <button className={state.imagery === 'satellite' ? 'on' : ''} onClick={() => set({ imagery: 'satellite' })}>Satellite</button>
       </div>
 
-      {state.mode !== 'regions' && (
+      {state.mode === 'world' && (
         <>
           <div className="sep" />
-          <div className="kicker">World energy</div>
-          <WorldControls world={state.world} onChange={(patch) => set({ world: { ...state.world, ...patch } })} />
+          <p className="small muted">The map shows world energy (country production, consumption and trade) – its settings are in the World energy tab.</p>
+          <button className="btn" onClick={() => set({ mode: 'both' })}>Show fields &amp; platforms too</button>
         </>
       )}
 

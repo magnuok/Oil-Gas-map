@@ -2,6 +2,7 @@ import type { LayerId, LayerState } from '../types';
 
 /** Layers one tap away under the search box; the rest are in the Layers panel. */
 const LAYER_CHIPS: { id: LayerId; label: string }[] = [
+  { id: 'fields', label: 'Fields' },
   { id: 'facilities', label: 'Platforms & plants' },
   { id: 'pipelines', label: 'Pipelines' },
   { id: 'flaring', label: 'Gas flaring' },
@@ -23,7 +24,14 @@ export default function QuickFilters({ state, onChange }: { state: LayerState; o
       {chip('gas', hc === 'gas', 'Gas', () => onChange({ hcFilter: hc === 'gas' ? 'all' : 'gas' }), '#ef4444')}
       {chip('producing', !!state.producingOnly, 'Producing', () => onChange({ producingOnly: !state.producingOnly }))}
       <span className="chip-sep" aria-hidden />
-      {LAYER_CHIPS.map((l) => chip(l.id, state.visible[l.id], l.label, () => onChange({ visible: { ...state.visible, [l.id]: !state.visible[l.id] } })))}
+      {LAYER_CHIPS.map((l) => {
+        // "Fields" covers both the outlines and the production bubbles
+        if (l.id === 'fields') {
+          const on = state.visible.fields || state.visible.bubbles;
+          return chip(l.id, on, l.label, () => onChange({ visible: { ...state.visible, fields: !on, bubbles: !on } }));
+        }
+        return chip(l.id, state.visible[l.id], l.label, () => onChange({ visible: { ...state.visible, [l.id]: !state.visible[l.id] } }));
+      })}
     </div>
   );
 }

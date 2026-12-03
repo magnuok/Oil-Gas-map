@@ -63,11 +63,11 @@ const PANEL_W = 400;
 
 type Tab = 'explore' | 'companies' | 'countries' | 'history' | 'nearby';
 const TABS: Tab[] = ['explore', 'companies', 'countries', 'history', 'nearby'];
-const TAB_LABELS: Record<Tab, string> = { explore: 'Explore', companies: 'Companies', countries: 'Countries', history: 'History', nearby: 'Near me' };
+const TAB_LABELS: Record<Tab, string> = { explore: 'Explore', companies: 'Companies', countries: 'World energy', history: 'History', nearby: 'Near me' };
 const TAB_HINTS: Record<Tab, string> = {
   explore: 'What is in view: production, largest fields and operators',
   companies: 'Who produces: companies ranked by production and reserves',
-  countries: 'Country production, consumption and trade flows',
+  countries: 'World energy: country production, consumption and trade flows',
   history: 'Oil & gas production through time',
   nearby: 'What is near your current location',
 };
@@ -506,7 +506,7 @@ export default function App() {
       const need =
         item.kind === 'facility' ? (item.props.category === 'subsea' ? 'subsea' : 'facilities')
           : item.kind === 'field' ? 'fields' : item.kind === 'discovery' ? 'discoveries' : 'pipelines';
-      setLayers((l) => (l.visible[need] && l.mode !== 'world' ? l : { ...l, mode: l.mode === 'world' ? 'regions' : l.mode, visible: { ...l.visible, [need]: true } }));
+      setLayers((l) => (l.visible[need] && l.mode !== 'world' ? l : { ...l, mode: l.mode === 'world' ? 'both' : l.mode, visible: { ...l.visible, [need]: true } }));
       clicked.current = { ...item.props, region: item.region }; // shown at once; the lookup with all properties follows
       pick(item.id);
     },
@@ -518,6 +518,21 @@ export default function App() {
     : undefined;
 
   const setMode = useCallback((mode: MapMode) => setLayers((l) => ({ ...l, mode })), []);
+  /**
+   * World energy is a mode of its own, tied to its tab (like History): opening the tab puts the country
+   * choropleth and trade flows on the map, leaving it brings back the infrastructure map.
+   */
+  const lastWorldMode = useRef<MapMode>('world');
+  useEffect(() => {
+    if (layers.mode !== 'regions') lastWorldMode.current = layers.mode;
+  }, [layers.mode]);
+  useEffect(() => {
+    if (tab === 'countries') {
+      setLayers((l) =>
+        l.mode !== 'regions' ? l : { ...l, mode: lastWorldMode.current, world: l.world.countries || l.world.flows ? l.world : { ...l.world, countries: true } },
+      );
+    } else setLayers((l) => (l.mode === 'regions' ? l : { ...l, mode: 'regions' }));
+  }, [tab]);
   /** World sub-layer changes also switch the map mode so the result is visible (and infrastructure is not drowned). */
   const setWorld = useCallback(
     (patch: Partial<WorldLayers>) =>
@@ -544,7 +559,7 @@ export default function App() {
       setOverlay(null);
       setPanelOpen(true);
       if (!code) return;
-      if (showChoropleth) setLayers((l) => (l.world.countries && l.mode !== 'regions' ? l : { ...l, mode: l.mode === 'regions' ? 'world' : l.mode, world: { ...l.world, countries: true } }));
+      if (showChoropleth) setLayers((l) => (l.world.countries ? l : { ...l, world: { ...l.world, countries: true } }));
       if (!fly) return;
       limitSheet('half');
       loadCountryOutlines()
@@ -595,7 +610,7 @@ export default function App() {
                 : selected.kind === 'flare' ? 'flaring' : 'licences';
     const inactiveHidden = selected.kind === 'facility' && selected.active === false && !layers.showInactive;
     if (!layers.visible[need] || inactiveHidden || layers.mode === 'world') {
-      setLayers((l) => ({ ...l, mode: l.mode === 'world' ? 'regions' : l.mode, showInactive: l.showInactive || inactiveHidden, visible: { ...l.visible, [need]: true } }));
+      setLayers((l) => ({ ...l, mode: l.mode === 'world' ? 'both' : l.mode, showInactive: l.showInactive || inactiveHidden, visible: { ...l.visible, [need]: true } }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
@@ -728,7 +743,7 @@ export default function App() {
           <div className="focus-chip">
             <b>World energy</b>{' '}
             <span className="chip-more">{layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}</span>
-            <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
+            <button onClick={() => (tab === 'countries' ? setTab('explore') : setMode('regions'))} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
           </div>
         )}
       </div>
