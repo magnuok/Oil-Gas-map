@@ -4,8 +4,21 @@
 infrastructure, companies, production and trade. It covers the **Norwegian Continental Shelf**
 (Sodir), the **UK Continental Shelf** (NSTA), **Brazil** (ANP) and – via Global Energy Monitor – the rest of the world
 split into regions (Rest of Europe, Middle East, Russia & Caspian, Africa, Canada, United States,
-Mexico, South & Central America, Asia, Australia & Oceania). Regions are grouped by continent in the
-picker; select one, a whole continent, or any mix to compare them on one map.
+Mexico, South & Central America, Asia, Australia & Oceania). The map always shows the whole world and gets
+more detailed as you zoom in – there is no region to pick, like Google Maps or Flightradar.
+
+## Navigation
+* **Search box at the top of the map** – fields, platforms, plants, pipelines, licences, flare sites, **companies**,
+  **countries** and data regions of the whole world in one list (↑/↓ + Enter work). It reads a slim global search
+  index (`tiles/lookup/search.json` + `search-more.json`, ~0.4 + 0.9 MB gzipped, fetched when the box gets focus).
+* **Chips under the search box**: Oil / Gas / Producing filters and the most used layers (fields – outlines and
+  production bubbles together –, platforms, pipelines, gas flaring, wells) one tap away; everything else is under **Layers** (top right).
+* **Rail on the left** (desktop) or **tabs in the bottom sheet** (phones): *Explore*, *Companies*, *World energy*,
+  *History*, *Near me*, and *Settings*. The panel opens only when there is something to show – a tab, a click on
+  the map, a search result – and closes with ✕ or by pressing the same rail button again; the map comes first.
+* **Explore = what is in view**: production, producing fields and countries, the largest fields and operators
+  and the data regions behind the current map view, recomputed whenever the map comes to rest (from the
+  production bubbles in the loaded tiles). Open a data region for its full statistics (history, reserves).
 
 ## Features
 * Vector map (MapLibre GL) in a **Paper** (default) or **Ink** theme, with toggleable layers: fields, **production bubbles**
@@ -20,17 +33,16 @@ picker; select one, a whole continent, or any mix to compare them on one map.
 * **Companies** tab: who produces? Treemap + ranking by equity production, operated production or
   net reserves, concentration (top-3 share, HHI). Click a company → its portfolio is highlighted on
   the map and bubbles shrink to its net share.
-* **Countries** tab and **World energy** map layers: a country choropleth coloured by net balance
+* **World energy** tab – a mode of its own, like History: opening it puts a country choropleth coloured by net balance
   (production − consumption), production or consumption for oil, gas or both, and **animated trade
   flows** (crude, oil products, pipeline gas, LNG) drawn as arcs from exporter to importer with
-  width ∝ volume. A **Map shows** switch at the top of the Layers panel (and in the Countries tab)
-  chooses between *Infrastructure*, *World energy* or *Both*, so the global layers never have to
-  compete with fields and platforms. Click a country for its production/consumption and trading
+  width ∝ volume on the map, and leaving it brings back the infrastructure map (*Keep fields & platforms on the
+  map too* shows both). Click a country for its production/consumption and trading
   partners; rank the largest producers, consumers, net exporters and net importers.
 * **Near me**: the ⦿ map button (or the *Near me* tab) uses the device's location (browser Geolocation API:
   GPS, Wi-Fi or cell) to show a live blue dot and list the fields, platforms, pipelines and discoveries within
   10–250 km, nearest first, with distance and compass direction ("You are above" for fields you are inside).
-  The regions around you are loaded automatically. The position never leaves the device – no account or
+  The position never leaves the device – no account or
   server needed. The search radius is drawn as a transparent circle on the map. Requires HTTPS (GitHub Pages is) or localhost.
   * **Compass**: on phones the list gets arrows that point the way to each feature from where the phone is
     facing, and the blue dot gets a view cone (iPhone asks for Motion & Orientation access).
@@ -55,11 +67,11 @@ picker; select one, a whole continent, or any mix to compare them on one map.
   ~50 events (Drake Well, Baku, Spindletop, Masjed Soleyman, Ghawar, OPEC, Ekofisk, 1973, shale …)
   appears as markers and story cards with "follow the story" fly-overs, and dated fields, platforms
   and pipelines only appear once they existed. Per-year world totals and largest producers.
-* Region overview: production, oil/gas split, history, largest fields.
-* Search, shareable URLs (`?region=uk,eu&id=uk-field-buzzard`, `?company=aker-bp-asa`,
-  `?country=RUS`, `?year=1973`, `#map=zoom/lat/lng`).
-* **Phone layout (iPhone first)**: a draggable bottom sheet with three snap points (search bar only,
-  half, full – drag the handle, tap it to cycle, or pull the list down from the top), safe-area
+* Companies: ranked for the whole world or for the data regions in view.
+* Shareable URLs (`?id=uk-field-buzzard`, `?company=aker-bp-asa`, `?country=RUS`, `?year=1973`,
+  `#map=zoom/lat/lng`). Old `?region=uk,eu` links still work: the map starts framed on those regions.
+* **Phone layout (iPhone first)**: search bar and chips at the top, a draggable bottom sheet with three snap
+  points (tabs only, half, full – drag the handle, tap it to cycle, or pull the list down from the top), safe-area
   aware for the notch and home indicator, 16px inputs so iOS does not zoom, larger touch targets,
   pinch-zoom without accidental rotation/tilt, a full-width Layers panel, a one-row History
   timeline above the sheet, and *Add to Home Screen* support (manifest + icons, standalone mode).
@@ -93,13 +105,21 @@ The snapshots in `public/data/<region>/` are the source of truth, but the app do
 |---|---|---|
 | `tiles/atlas.pmtiles` | vector tiles of every layer of every region (fields, bubbles, discoveries, facilities, pipelines, licences, grid, flares), zoom 0–10 | only the tiles in view, via HTTP range requests (PMTiles) – typically 100–400 kB per view, whatever the number of regions |
 | `tiles/wells.pmtiles` | wellbores | only while the Wellbores layer is on |
-| `tiles/lookup/<region>.json` (+ `.wells.json`) | properties + bounding box of every feature, no geometry | on demand: search, a selected feature or shared link, the Companies tab |
+| `tiles/lookup/search.json`, `search-more.json` | global search index: id, name, kind, region, bbox of every named feature + every company | when the search box gets focus (fields, discoveries, licences, companies first; platforms, pipelines, flares after) |
+| `tiles/lookup/<region>.json` (+ `.wells.json`) | properties + bounding box of every feature, no geometry | on demand, per region: when one of its features is opened (click, search, shared link) |
 | `tiles/index.json` | data version (part of every URL above), sizes | at start-up (1 kB) |
-| `<region>/fields/<id>.json`, `summary.json`, `companies.json` | production series, region overview, equity | when a field is opened / always / Companies tab |
+| `<region>/fields/<id>.json`, `summary.json`, `companies.json` | production series, region statistics, equity | when a field is opened / at start-up (all regions, ~90 kB) / Companies tab |
 
-Region selection and switching layer sources on/off are map filters, not downloads. Features get a minimum
-zoom by importance (refineries from zoom 0, compressor stations and subsea templates from 5, wells from 7),
-which keeps low-zoom tiles small (largest ~240 kB). Measured with an iPhone profile: whole world at start
+Switching layer sources on/off is a map filter, not a download. **Level of detail is ranked per tile**:
+for fields, platforms & plants, pipelines and flare sites, every tile of zoom *z* holds only the most important
+features in it (48–64 per tile: production and size for fields; refineries, LNG, terminals and processing
+plants before platforms, subsea templates and compressor stations; diameter, name and length for pipelines;
+flared volume for flare sites). A feature joins the map at the first zoom where it ranks in its tile, so busy
+areas (Gulf of Mexico, Permian, North Sea) stay readable while sparse ones show their small fields early;
+by zoom 7–8 everything is in. Production bubbles keep fixed production thresholds (they also feed *Explore*),
+wells start at zoom 7, shut-down features at 8. This keeps low-zoom tiles small (largest ~135 kB).
+Zoomed out, an **infrastructure density** heatmap (active platforms & plants per 0.25° cell, log-scaled) shows
+where the hidden detail is; it fades out by zoom 7 and can be switched off under *Layers*. Measured with an iPhone profile: whole world at start
 ≈ 350 kB of data, Norway ≈ 420 kB (before: 7.4 MB compressed / 44 MB parsed for the whole world).
 
 A service worker (`public/sw.js`, production builds only) keeps tile ranges and data files the phone has
@@ -119,7 +139,7 @@ is in the repository. Nothing refreshes automatically: rebuild a source locally 
 then commit and push to publish it.
 
 ## Refresh the data
-Open **Settings** (the ⚙ button next to the search box) → **Data sources** in the running app (`npm run dev` or `npm run preview`). It lists every source with
+Open **Settings** (the ⚙ button at the bottom of the rail, ☰ in the search box on phones) → **Data sources** in the running app (`npm run dev` or `npm run preview`). It lists every source with
 the date it was fetched, its production cut-off and size, flags sources that are older than their usual
 update interval, and has a **Refresh** button per source, per group and for everything. The build log
 streams into the panel and the map reloads the affected layers when a snapshot is done – no restart needed.
@@ -176,7 +196,7 @@ done locally and committed.
 ```
 scripts/build.mjs         refresh orchestrator: staging, sanity checks, atomic swap, manifest.json (CLI + Settings → Data sources)
 scripts/sources.mjs       registry of all data sources – add/remove/enable here (kinds: region, layer, global)
-scripts/build-tiles.mjs   snapshots + layer sources → tiles/atlas.pmtiles, wells.pmtiles, lookup/<region>.json
+scripts/build-tiles.mjs   snapshots + layer sources → tiles/atlas.pmtiles, wells.pmtiles, lookup/<region>.json, lookup/search*.json
 scripts/pmtiles-writer.mjs minimal PMTiles v3 writer (gzip tiles, leaf directories)
 scripts/r2.mjs            publish / pull / prune data versions in Cloudflare R2 (S3 API)
 .github/workflows/data-refresh.yml  monthly: fetch all sources → tiles → new version in R2

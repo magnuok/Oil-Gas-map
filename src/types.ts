@@ -72,7 +72,7 @@ export interface Summary {
   topFields: { id: string; name: string; oe12: number; hc: string }[];
 }
 
-export type LayerId = 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'flaring' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
+export type LayerId = 'density' | 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'flaring' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
 
 export type WorldMetric = 'balance' | 'production' | 'consumption';
 export type WorldFuel = 'total' | 'oil' | 'gas';
@@ -95,7 +95,7 @@ export interface LayerState {
   fieldColor: 'hc' | 'production';
   showInactive: boolean;
   basemap: 'dark' | 'light';
-  /** ISO codes of the countries shown (empty = all countries of the selected regions) */
+  /** ISO codes of the countries shown (empty = all countries) */
   countries: string[];
   /** supplementary layer sources switched off by the user (id → false); missing = on */
   sources: Record<string, boolean>;
@@ -315,4 +315,32 @@ export interface DataManifest {
   schemaVersion: number;
   generatedAt: string | null;
   sources: Record<string, ManifestEntry>;
+}
+
+/** What is in the map view (MapView → Explore panel), from the production bubbles in the loaded tiles. */
+export interface ViewStats {
+  zoom: number;
+  bounds: [number, number, number, number];
+  /** fields in view, largest producer first (at most 300) */
+  fields: ViewField[];
+  fieldCount: number;
+  producing: number;
+  /** distinct countries of the fields in view */
+  countries: number;
+  /** production last 12 months of the fields in view, MSm³ o.e. */
+  oe12: number;
+  regions: { id: string; oe12: number; fields: number }[];
+  operators: { name: string; oe12: number; fields: number }[];
+}
+
+export interface ViewField {
+  id: string;
+  name: string;
+  hc: string;
+  oe12: number;
+  operator: string | null;
+  region: string;
+  country: string | null;
+  lon: number;
+  lat: number;
 }

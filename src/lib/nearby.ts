@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import { PMTiles } from 'pmtiles';
-import { REGIONS } from '../config/regions';
 import { loadTileIndex, tilesUrl } from './tiles';
 import type { BaseProps, FeatureKind } from '../types';
 
@@ -182,18 +181,6 @@ export interface NearbyItem {
 /** Layers searched for "near me" – wellbores and licences are left out (too many / not physical things to see). */
 const NEARBY_SOURCES = ['fields', 'facilities', 'discoveries', 'pipelines'] as const;
 
-/** Regions whose bounding box (grown by the search radius) contains the position. */
-export function regionsAround(loc: { lon: number; lat: number }, radiusKm: number) {
-  const padLat = radiusKm / KM_PER_DEG_LAT;
-  const padLon = radiusKm / (KM_PER_DEG_LON_EQ * Math.max(0.1, Math.cos((loc.lat * Math.PI) / 180)));
-  return REGIONS.filter(
-    (r) =>
-      r.available &&
-      loc.lat >= r.bbox[1] - padLat && loc.lat <= r.bbox[3] + padLat &&
-      loc.lon >= r.bbox[0] - padLon && loc.lon <= r.bbox[2] + padLon,
-  ).sort((a, b) => area(a.bbox) - area(b.bbox));
-}
-const area = (b: [number, number, number, number]) => (b[2] - b[0]) * (b[3] - b[1]);
 
 /** Rough bbox prefilter so we only run the exact geometry test on candidates. */
 function bboxDistanceOk(g: GeoJSON.Geometry, project: (c: number[]) => [number, number], radiusKm: number) {

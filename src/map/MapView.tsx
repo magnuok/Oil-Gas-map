@@ -6,7 +6,7 @@ import type { ExtraSource } from '../lib/extras';
 import { registerPmtiles } from '../lib/tiles';
 import { loadCountries, loadCountryOutlines, loadTrade } from '../lib/data';
 import { countryMetric } from '../lib/energy';
-import type { BaseProps, HistoryFile, HistoryFuel, LayerState, CountriesFile } from '../types';
+import type { BaseProps, HistoryFile, HistoryFuel, LayerState, CountriesFile, ViewStats } from '../types';
 import { REGIONS, regionById } from '../config/regions';
 import { addFacilityIcons } from './icons';
 import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFlowArrowIcons, buildCountriesData, buildFlowsData, buildWorldLayers, type CountryFeatureProps, type FlowFeatureProps } from './world';
@@ -25,7 +25,12 @@ export interface MapHistory {
 }
 
 interface Props {
-  regions: string[];
+  /** where the map starts when the URL has no #map= position */
+  initialBounds: [number, number, number, number];
+  /** px of the map covered on the left by the side panel (desktop) */
+  leftInset?: number;
+  /** what is in view (fields, production, regions) – reported when the map comes to rest */
+  onView?: (v: ViewStats) => void;
   /** supplementary layer sources that are switched on (credits; their features are in the tiles) */
   extras: ExtraSource[];
   /** layer sources the user switched off – their features are filtered out */
@@ -66,6 +71,13 @@ interface Props {
   vessels?: VesselsFile | null;
 }
 
+/** Camera from a #map=zoom/lat/lon[/bearing/pitch] link at page load (MapLibre's hash format). */
+const START_CAMERA = (() => {
+  const m = typeof location !== 'undefined' ? location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)(?:\/(-?[\d.]+))?(?:\/([\d.]+))?/) : null;
+  if (!m) return null;
+  return { zoom: Number(m[1]), center: [Number(m[3]), Number(m[2])] as [number, number], bearing: Number(m[4] ?? 0), pitch: Number(m[5] ?? 0) };
+})();
+
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
 const PICK_ORDER = [...VESSEL_INTERACTIVE, HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
@@ -82,7 +94,7 @@ const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : s.imagery === 'satellite' ? SATELLITE : BASEMAPS[s.basemap];
 const styleKey = (s: Pick<LayerState, 'basemap' | 'imagery'>) => `${s.basemap}/${s.imagery}`;
 
-export default function MapView({ regions, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null, vessels = null }: Props) {
+export default function MapView({ initialBounds, leftInset = 0, onView, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null, vessels = null }: Props) {
   const vesselsRef = useRef(vessels);
   vesselsRef.current = vessels;
   const tracksRef = useRef<TracksFile | null>(null);
@@ -91,8 +103,10 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
-  const regionIdsRef = useRef(regions);
-  regionIdsRef.current = regions;
+  const leftRef = useRef(leftInset);
+  leftRef.current = leftInset;
+  /** regions with fields in view – for the map credits */
+  const regionIdsRef = useRef<string[]>([]);
   const extrasRef = useRef(extras);
   extrasRef.current = extras;
   const extrasKey = extras.map((e) => e.id).join(',');
@@ -113,8 +127,8 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
   const appliedCountry = useRef<string | null>(null);
   const sharesRef = useRef(companyShares);
   sharesRef.current = companyShares;
-  const cb = useRef({ onSelect, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery });
-  cb.current = { onSelect, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery };
+  const cb = useRef({ onSelect, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery, onView });
+  cb.current = { onSelect, onHover, onPickCountry, onPickEvent, onLocate, onToggleImagery, onView };
   const imageryBtn = useRef<HTMLButtonElement | null>(null);
   const headingRef = useRef(heading);
   headingRef.current = heading;
@@ -133,33 +147,21 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
   // `map.isStyleLoaded()` can still be false inside `style.load` (sprite/glyphs pending),
   // so we track style readiness ourselves to avoid skipping the initial layer setup.
   const styleReady = useRef(false);
-  const firstInit = useRef(true);
 
   // --- init -----------------------------------------------------------------
   useEffect(() => {
-    const regionConfigs = regions.map((id) => REGIONS.find((x) => x.id === id) ?? regionById(id));
-    const bounds = regionConfigs.reduce(
-      (box, r) => [
-        Math.min(box[0], r.bbox[0]),
-        Math.min(box[1], r.bbox[1]),
-        Math.max(box[2], r.bbox[2]),
-        Math.max(box[3], r.bbox[3]),
-      ] as [number, number, number, number],
-      [...regionConfigs[0].bbox] as [number, number, number, number],
-    );
     registerPmtiles();
     selectedRef.current = null;
     appliedCountry.current = null;
     appliedShares.current = {};
-    // `hash: 'map'` would keep the previous region's camera; only honour it on first mount
-    if (!firstInit.current) window.history.replaceState(null, '', location.pathname + location.search);
-    firstInit.current = false;
     const desktop = window.innerWidth > 800;
     const map = new maplibregl.Map({
       container: ref.current!,
       style: styleFor(layers),
-      bounds,
-      fitBoundsOptions: { padding: desktop ? { top: 40, bottom: 40, left: 420, right: 40 } : { top: 60, bottom: insetRef.current + 20, left: 16, right: 16 } },
+      // a shared #map= position wins; read once at load, since a first map instance (React strict mode)
+      // rewrites the hash with its own start view before the real one is created
+      ...(START_CAMERA ? { center: START_CAMERA.center, zoom: START_CAMERA.zoom, bearing: START_CAMERA.bearing, pitch: START_CAMERA.pitch } : { bounds: initialBounds }),
+      fitBoundsOptions: { padding: desktop ? { top: 110, bottom: 40, left: leftRef.current + 40, right: 40 } : { top: 120, bottom: insetRef.current + 20, left: 16, right: 16 } },
       // phones: no accidental rotation/tilt with two fingers, and keep the canvas light on retina screens
       pitchWithRotate: desktop,
       dragRotate: desktop,
@@ -183,6 +185,8 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     );
     userMarker.current = null;
     placeUserMarker(map);
+    // a control of a previous map instance (React strict mode mounts twice) cannot be removed from this one
+    attributionRef.current = null;
     setAttribution(map);
     (window as unknown as { __map: MLMap }).__map = map;
 
@@ -228,6 +232,22 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
       else cb.current.onSelect(f ? asProps(f) : null);
     });
 
+    // what is in view: recomputed when the map comes to rest after a move or new tiles
+    let viewDirty = true;
+    map.on('moveend', () => { viewDirty = true; });
+    map.on('sourcedata', (e) => { if (e.sourceId === ATLAS && e.isSourceLoaded) viewDirty = true; });
+    map.on('idle', () => {
+      if (!viewDirty || !map.getSource(ATLAS)) return;
+      viewDirty = false;
+      const v = viewStats(map);
+      const key = v.regions.map((r) => r.id).join(',');
+      if (key !== regionIdsRef.current.join(',')) {
+        regionIdsRef.current = v.regions.map((r) => r.id);
+        setAttribution(map);
+      }
+      cb.current.onView?.(v);
+    });
+
     return () => {
       styleReady.current = false;
       stopDashAnimation();
@@ -235,9 +255,9 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
       map.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regions.join(',')]);
+  }, []);
 
-  /** Credits for the selected regions and the layer sources that are switched on. */
+  /** Credits for the regions in view and the layer sources that are switched on. */
   function setAttribution(map: MLMap) {
     const regionConfigs = regionIdsRef.current.map((id) => REGIONS.find((x) => x.id === id) ?? regionById(id));
     const credits = [
@@ -285,7 +305,7 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     for (const { group, layer } of allSpecs) {
       if (group !== 'world' && group !== 'history' && !state.visible[group]) continue;
       // present-day production bubbles make no sense in 1950 – the timeline's country bubbles take their place
-      if (history && (group === 'bubbles' || group === 'flaring')) continue;
+      if (history && (group === 'bubbles' || group === 'flaring' || group === 'density')) continue;
       if (!map.getSource((layer as { source: string }).source)) continue;
       // place our layers below the basemap's place labels when possible
       const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !allSpecs.some((s) => s.layer.id === l.id))?.id;
@@ -359,16 +379,17 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     vesselTimer.current = null;
   }
 
+
   /**
    * Layer specs from layers.ts name a GeoJSON-style source ("fields", "facilities" …); here they read
-   * the matching source layer of the vector tiles, limited to the selected regions and to the layer
+   * the matching source layer of the vector tiles, limited to the layer
    * sources that are switched on.
    */
   function toAtlas<T extends LayerSpecification>(layer: T): T {
     const src = (layer as { source?: string }).source as SourceId | undefined;
     if (!src || !(src in SOURCES)) return layer;
     const { disabled, active } = scopeRef.current;
-    const scope: unknown[] = ['all', ['in', ['get', 'region'], ['literal', regionIdsRef.current]]];
+    const scope: unknown[] = ['all'];
     if (disabled.length) scope.push(['!', ['in', ['coalesce', ['get', 'src'], ''], ['literal', disabled]]]);
     // a feature replaced by a layer source that is on (e.g. an unnamed satellite platform)
     scope.push(['!', ['in', ['coalesce', ['get', 'sup'], ''], ['literal', active]]]);
@@ -622,7 +643,7 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     const [w, s, e, n] = flyTo.bbox;
     const desktop = window.innerWidth > 800;
     const bottom = desktop ? 80 : Math.min(insetRef.current + 30, window.innerHeight - 140);
-    const pad = { top: desktop ? 80 : 70, bottom, left: desktop ? 440 : 30, right: desktop ? 80 : 30 };
+    const pad = { top: desktop ? 120 : 130, bottom, left: desktop ? leftRef.current + 40 : 30, right: desktop ? 80 : 30 };
     // shared links jump straight there: an animated flight loads tiles for every zoom level on the way
     const duration = flyTo.instant ? 0 : 1200;
     if (w === e && s === n) map.flyTo({ center: [w, s], zoom: flyTo.zoom ?? Math.max(map.getZoom(), 10), padding: pad, duration });
@@ -681,12 +702,66 @@ function safeJson(v: string): unknown {
   }
 }
 
+/**
+ * Fields in view, from the production bubbles in the loaded tiles (whatever layers are shown). At low
+ * zoom the tiles hold only the larger fields (scripts/build-tiles.mjs), which carry almost all output.
+ */
+function viewStats(map: MLMap): ViewStats {
+  const b = map.getBounds();
+  const w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
+  const lonIn = (x: number) => {
+    if (e - w >= 360) return true;
+    let v = x;
+    while (v < w) v += 360;
+    while (v > w + 360) v -= 360;
+    return v <= e;
+  };
+  const seen = new Set<string>();
+  const fields: ViewStats['fields'] = [];
+  for (const f of map.querySourceFeatures(ATLAS, { sourceLayer: 'fieldpoints' })) {
+    const p = f.properties as Record<string, unknown>;
+    const id = String(p.id ?? f.id ?? '');
+    if (!id || seen.has(id) || f.geometry.type !== 'Point') continue;
+    seen.add(id);
+    const [x, y] = f.geometry.coordinates;
+    if (y < s || y > n || !lonIn(x)) continue;
+    if (p.status === 'Shut down') continue;
+    fields.push({ id, name: String(p.name ?? ''), hc: String(p.hc ?? ''), oe12: Number(p.oe12) || 0, operator: p.operator ? String(p.operator) : null, region: String(p.region ?? ''), country: p.country ? String(p.country) : null, lon: x, lat: y });
+  }
+  fields.sort((a, b) => b.oe12 - a.oe12);
+  const byRegion = new Map<string, { id: string; oe12: number; fields: number }>();
+  const byOperator = new Map<string, { name: string; oe12: number; fields: number }>();
+  for (const f of fields) {
+    const r = byRegion.get(f.region) ?? { id: f.region, oe12: 0, fields: 0 };
+    r.oe12 += f.oe12;
+    r.fields++;
+    byRegion.set(f.region, r);
+    if (f.operator && f.oe12 > 0) {
+      const o = byOperator.get(f.operator) ?? { name: f.operator, oe12: 0, fields: 0 };
+      o.oe12 += f.oe12;
+      o.fields++;
+      byOperator.set(f.operator, o);
+    }
+  }
+  return {
+    zoom: map.getZoom(),
+    bounds: [w, s, e, n],
+    fields: fields.slice(0, 300),
+    fieldCount: fields.length,
+    producing: fields.filter((f) => f.oe12 > 0).length,
+    countries: new Set(fields.map((f) => f.country).filter(Boolean)).size,
+    oe12: fields.reduce((a, f) => a + f.oe12, 0),
+    regions: [...byRegion.values()].sort((a, b) => b.oe12 - a.oe12 || b.fields - a.fields),
+    operators: [...byOperator.values()].sort((a, b) => b.oe12 - a.oe12).slice(0, 10),
+  };
+}
+
 const twh = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v).toLocaleString('en')} TWh`);
 
 function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub: string } {
   if (f.source === VESSEL_SOURCES.vessels) {
     const p = f.properties as VesselFeatureProps;
-    const label = VESSEL_LABELS[p.cat].replace(/s$/, '').replace(/s &/, ' &');
+    const label = VESSEL_LABELS[p.cat].replace(/s$/, '');
     const speed = p.sog != null && p.sog >= 1 ? ` · ${p.sog.toFixed(1)} kn` : ' · stopped';
     return { name: p.name, sub: `${label}${speed}${p.dest ? ` → ${p.dest}` : ''}` };
   }

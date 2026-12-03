@@ -5,7 +5,6 @@ import type { ExtraSource } from '../lib/extras';
 import type { CountryOption } from '../lib/countryNames';
 import { fmt, msm3ToKboed } from '../lib/format';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
-import WorldControls, { MapModeControl } from './WorldControls';
 import { VESSEL_CATEGORIES, VESSEL_HINTS, VESSEL_LABELS, ago, type AisStatus, type VesselsFile } from '../lib/ais';
 import { shipIconUrl } from '../map/vessels';
 
@@ -18,6 +17,7 @@ const MAIN_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'facilities', label: 'Platforms & plants' },
   { id: 'pipelines', label: 'Pipelines' },
   { id: 'discoveries', label: 'Discoveries', hint: 'not yet developed' },
+  { id: 'density', label: 'Infrastructure density', hint: 'glow when zoomed out' },
 ];
 /** Specialist layers – folded away under "More layers". */
 const MORE_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
@@ -44,9 +44,9 @@ interface Props {
   onChange: (s: LayerState) => void;
   open: boolean;
   onToggle: () => void;
-  /** supplementary layer sources covering the selected regions (switchable under "Data sources") */
+  /** supplementary layer sources (switchable under "Data sources") */
   extras?: ExtraSource[];
-  /** countries of the selected regions (country filter) */
+  /** countries with production in the data (country filter) */
   countryOptions?: CountryOption[];
   /** live tanker data (AIS) */
   ais?: Ais;
@@ -95,10 +95,7 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [],
 
   return (
     <div className="layers-panel">
-      <div className="kicker">Map shows</div>
-      <MapModeControl mode={state.mode} onChange={(mode) => set({ mode })} />
-
-      <div className="kicker layers-kicker">Background</div>
+      <div className="kicker">Background</div>
       <div className="seg full">
         <button className={state.imagery === 'map' ? 'on' : ''} onClick={() => set({ imagery: 'map' })}>Map</button>
         <button className={state.imagery === 'satellite' ? 'on' : ''} onClick={() => set({ imagery: 'satellite' })}>Satellite</button>
@@ -107,11 +104,11 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [],
       <div className="sep" />
       <TankerControls state={state} set={set} ais={ais} />
 
-      {state.mode !== 'regions' && (
+      {state.mode === 'world' && (
         <>
           <div className="sep" />
-          <div className="kicker">World energy</div>
-          <WorldControls world={state.world} onChange={(patch) => set({ world: { ...state.world, ...patch } })} />
+          <p className="small muted">The map shows world energy (country production, consumption and trade) – its settings are in the World energy tab.</p>
+          <button className="btn" onClick={() => set({ mode: 'both' })}>Show fields &amp; platforms too</button>
         </>
       )}
 
@@ -225,7 +222,7 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [],
   );
 }
 
-/** Show only some countries of the selected regions (e.g. Netherlands and Denmark in "Rest of Europe"). */
+/** Show only some countries (e.g. to compare the Netherlands and Denmark). */
 function CountryFilter({ state, set, options }: { state: LayerState; set: (patch: Partial<LayerState>) => void; options: CountryOption[] }) {
   const picked = new Set(state.countries ?? []);
   const [q, setQ] = useState('');

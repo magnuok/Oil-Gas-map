@@ -81,24 +81,13 @@ export default function Countries({ data, error, selected, onSelect, world, mode
       </div>
 
       <div className="world-card">
-        <label className="switch-row map-switch">
-          <input
-            type="checkbox"
-            checked={onMap}
-            onChange={() => (onMap ? onModeChange('regions') : onWorldChange({ countries: true }))}
-          />
-          <span className="switch" />
-          <span><b>Show on the map</b></span>
-          <span className="muted small"> countries &amp; trade</span>
-        </label>
+        <div className="kicker">On the map</div>
+        <WorldControls world={world} onChange={onWorldChange} onShowWorld={onShowWorld} compact />
         {onMap && (
-          <>
-            <WorldControls world={world} onChange={onWorldChange} onShowWorld={onShowWorld} compact />
-            <label className="small muted keep-infra">
-              <input type="checkbox" checked={mode === 'both'} onChange={() => onModeChange(mode === 'both' ? 'world' : 'both')} />
-              Keep fields &amp; platforms on the map too
-            </label>
-          </>
+          <label className="small muted keep-infra">
+            <input type="checkbox" checked={mode === 'both'} onChange={() => onModeChange(mode === 'both' ? 'world' : 'both')} />
+            Keep fields &amp; platforms on the map too
+          </label>
         )}
       </div>
 
