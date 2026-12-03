@@ -16,6 +16,7 @@
     "data:tiles": "node scripts/build-tiles.mjs",
     "data:publish": "node scripts/r2.mjs publish",
     "data:pull": "node scripts/r2.mjs pull",
+    "data:ais": "node scripts/fetch-ais.mjs",
     "fetch:no": "node scripts/build.mjs no",
     "fetch:uk": "node scripts/build.mjs uk",
     "fetch:me": "node scripts/build.mjs me",

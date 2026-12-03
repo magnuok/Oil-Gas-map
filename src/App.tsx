@@ -12,6 +12,8 @@ import Settings from './components/Settings';
 import QuickFilters from './components/QuickFilters';
 import Logo from './components/Logo';
 import Nearby from './components/Nearby';
+import VesselDetail from './components/VesselDetail';
+import { useVessels } from './lib/ais';
 import { compass as compassPoint, formatKm, useGeolocation, type NearbyItem } from './lib/nearby';
 import { useCompass } from './lib/compass';
 import { requestNotifications, useProximityAlerts } from './lib/proximity';
@@ -55,6 +57,7 @@ const DEFAULT_LAYERS: LayerState = {
   hcFilter: 'all',
   producingOnly: false,
   world: { countries: true, flows: true, metric: 'balance', fuel: 'total', minFlowMtoe: 5 },
+  tankers: { on: true, cats: { shuttle: true, crude: true, lng: true, lpg: false, product: false }, tracks: false },
 };
 
 const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
@@ -93,7 +96,7 @@ const EVENT_HOLD_MS = 2500;
 function loadLayerPrefs(): LayerState {
   try {
     const s = JSON.parse(localStorage.getItem('ogm.layers') ?? 'null');
-    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world }, sources: { ...s.sources }, countries: Array.isArray(s.countries) ? s.countries : [] };
+    if (s) return { ...DEFAULT_LAYERS, ...s, visible: { ...DEFAULT_LAYERS.visible, ...s.visible }, world: { ...DEFAULT_LAYERS.world, ...s.world }, tankers: { ...DEFAULT_LAYERS.tankers, ...s.tankers, cats: { ...DEFAULT_LAYERS.tankers.cats, ...s.tankers?.cats } }, sources: { ...s.sources }, countries: Array.isArray(s.countries) ? s.countries : [] };
   } catch {
     /* ignore */
   }
@@ -515,8 +518,13 @@ export default function App() {
     [pick],
   );
 
+  const ais = useVessels(layers.tankers.on);
+  const vesselMmsi = selectedId?.startsWith('ais-') ? Number(selectedId.slice(4)) : null;
   const selected = selectedId
-    ? ((index.current.get(selectedId)?.properties as BaseProps | undefined) ?? (clicked.current?.id === selectedId ? clicked.current : undefined))
+    ? ((index.current.get(selectedId)?.properties as BaseProps | undefined) ??
+      (clicked.current?.id === selectedId ? clicked.current : undefined) ??
+      // a shared link to a ship (?id=ais-<mmsi>)
+      (vesselMmsi != null ? ({ id: selectedId, kind: 'vessel', name: `MMSI ${vesselMmsi}`, country: '' } as BaseProps) : undefined))
     : undefined;
 
   const setMode = useCallback((mode: MapMode) => setLayers((l) => ({ ...l, mode })), []);
@@ -602,6 +610,10 @@ export default function App() {
   // make sure that layer is turned on.
   useEffect(() => {
     if (!selected) return;
+    if (selected.kind === 'vessel') {
+      if (!layers.tankers.on) setLayers((l) => ({ ...l, tankers: { ...l.tankers, on: true } }));
+      return;
+    }
     const need =
       selected.kind === 'facility'
         ? facilityLayer(selected.category)
@@ -669,6 +681,7 @@ export default function App() {
         history={historyOn && historyData ? { data: historyData, year: hist.year, fuel: hist.fuel, eventId: activeEvent?.id ?? null } : null}
         onPickEvent={pickEvent}
         dataVersion={dataVersion}
+        vessels={ais.data}
         bottomInset={mobile ? sheet.height : 0}
         userLocation={geo.location}
         locateStatus={geo.status}
@@ -776,7 +789,16 @@ export default function App() {
           )
         )}
         <div className="panel-scroll" ref={sheet.scrollRef}>
-          {selected ? (
+          {selected?.kind === 'vessel' && vesselMmsi != null ? (
+            <VesselDetail
+              mmsi={vesselMmsi}
+              data={ais.data}
+              backLabel={overlay === 'layers' && mobile ? 'Layers' : overlay === 'settings' ? 'Settings' : TAB_LABELS[tab]}
+              onClose={() => setSelectedId(null)}
+              onPickSite={(id) => pick(id)}
+              onFly={(lon, lat) => { limitSheet('half'); setFlyTo({ bbox: [lon, lat, lon, lat], key: Date.now(), zoom: 9 }); }}
+            />
+          ) : selected ? (
             <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} backLabel={overlay === 'layers' && mobile ? 'Layers' : overlay === 'settings' ? 'Settings' : TAB_LABELS[tab]} />
           ) : overlay === 'settings' ? (
             <Settings
@@ -792,7 +814,7 @@ export default function App() {
                 <h2>Layers</h2>
                 <button className="btn small" onClick={() => setOverlay(null)}>Done</button>
               </div>
-              <LayersPanel state={layers} onChange={setLayers} extras={extraSources} countryOptions={countryOptions} />
+              <LayersPanel state={layers} onChange={setLayers} extras={extraSources} countryOptions={countryOptions} ais={ais} />
             </div>
           ) : tab === 'history' ? (
             <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={(id) => pick(id)} />
@@ -851,7 +873,7 @@ export default function App() {
         </div>
       </aside>
 
-      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} extras={extraSources} countryOptions={countryOptions} />
+      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} extras={extraSources} countryOptions={countryOptions} ais={ais} />
 
       {historyOn && (
         <TimelineBar

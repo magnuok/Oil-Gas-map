@@ -692,3 +692,14 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
   .toolbar { padding: 0 6px; }
   .timeline { left: 8px; }
 }
+/* live tankers (AIS) */
+.tanker-cats { margin: 2px 0 4px; }
+.tanker-cats .tanker-row { display: grid; grid-template-columns: 18px 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 5px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+.tanker-cats .tanker-row:hover { background: var(--hover); }
+.legend-ship { width: 14px; height: 14px; }
+.visit-list { list-style: none; margin: 6px 0 12px; padding: 0; }
+.visit-list li { padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.visit-list .link-btn { padding: 0; }
+.visit-result { font-weight: 600; }
+.visit-result.loaded { color: #16a34a; }
+.visit-result.discharged { color: #d97706; }

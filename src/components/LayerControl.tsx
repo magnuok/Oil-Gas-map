@@ -5,6 +5,10 @@ import type { ExtraSource } from '../lib/extras';
 import type { CountryOption } from '../lib/countryNames';
 import { fmt, msm3ToKboed } from '../lib/format';
 import { iconDataUrl, PROCESSING_RING } from '../map/icons';
+import { VESSEL_CATEGORIES, VESSEL_HINTS, VESSEL_LABELS, ago, type AisStatus, type VesselsFile } from '../lib/ais';
+import { shipIconUrl } from '../map/vessels';
+
+type Ais = { data: VesselsFile | null; status: AisStatus };
 
 /** The layers most people want – always visible. */
 const MAIN_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
@@ -45,13 +49,15 @@ interface Props {
   extras?: ExtraSource[];
   /** countries with production in the data (country filter) */
   countryOptions?: CountryOption[];
+  /** live tanker data (AIS) */
+  ais?: Ais;
 }
 
 /**
  * Floating "Layers" button top-right. On desktop it drops down a panel; on phones the parent shows
  * {@link LayersPanel} inside the bottom sheet instead, so the map and its buttons stay visible.
  */
-export default function LayerControl({ state, onChange, open, onToggle, inline, extras, countryOptions }: Props & { inline: boolean }) {
+export default function LayerControl({ state, onChange, open, onToggle, inline, extras, countryOptions, ais }: Props & { inline: boolean }) {
   const filters = activeFilterCount(state);
   const showDrop = open && !inline;
   return (
@@ -64,7 +70,7 @@ export default function LayerControl({ state, onChange, open, onToggle, inline, 
       </button>
       {showDrop && (
         <div className="layers-body">
-          <LayersPanel state={state} onChange={onChange} extras={extras} countryOptions={countryOptions} />
+          <LayersPanel state={state} onChange={onChange} extras={extras} countryOptions={countryOptions} ais={ais} />
         </div>
       )}
     </div>
@@ -72,7 +78,7 @@ export default function LayerControl({ state, onChange, open, onToggle, inline, 
 }
 
 /** Everything that changes what the map draws: mode, background, layers, colouring, filters, legend. */
-export function LayersPanel({ state, onChange, extras = [], countryOptions = [] }: { state: LayerState; onChange: (s: LayerState) => void; extras?: ExtraSource[]; countryOptions?: CountryOption[] }) {
+export function LayersPanel({ state, onChange, extras = [], countryOptions = [], ais }: { state: LayerState; onChange: (s: LayerState) => void; extras?: ExtraSource[]; countryOptions?: CountryOption[]; ais?: Ais }) {
   const set = (patch: Partial<LayerState>) => onChange({ ...state, ...patch });
   const toggle = (id: LayerId) => set({ visible: { ...state.visible, [id]: !state.visible[id] } });
   const moreOn = MORE_LAYERS.filter((l) => state.visible[l.id]).length + (state.showInactive ? 1 : 0);
@@ -95,6 +101,9 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [] 
         <button className={state.imagery === 'map' ? 'on' : ''} onClick={() => set({ imagery: 'map' })}>Map</button>
         <button className={state.imagery === 'satellite' ? 'on' : ''} onClick={() => set({ imagery: 'satellite' })}>Satellite</button>
       </div>
+
+      <div className="sep" />
+      <TankerControls state={state} set={set} ais={ais} />
 
       {state.mode === 'world' && (
         <>
@@ -246,5 +255,45 @@ function CountryFilter({ state, set, options }: { state: LayerState; set: (patch
         <button className="link-btn small" onClick={() => set({ countries: [] })}>Show all countries</button>
       )}
     </details>
+  );
+}
+
+/** Live tankers (AIS): on/off, which kinds, tracks, and how fresh the data is. */
+function TankerControls({ state, set, ais }: { state: LayerState; set: (patch: Partial<LayerState>) => void; ais?: Ais }) {
+  const t = state.tankers;
+  const patch = (p: Partial<LayerState['tankers']>) => set({ tankers: { ...t, ...p } });
+  const counts = ais?.data?.counts ?? {};
+  return (
+    <>
+      <div className="kicker">Tankers <span className="muted small">· live AIS</span></div>
+      <label className="switch-row">
+        <input type="checkbox" checked={t.on} onChange={() => patch({ on: !t.on })} />
+        <span className="switch" />
+        <span>Oil &amp; gas tankers</span>
+        {t.on && ais?.data && <span className="muted small"> updated {ago(Date.parse(ais.data.generatedAt) / 1000)}</span>}
+      </label>
+      {t.on && ais?.status === 'missing' && (
+        <div className="small muted">No AIS data published yet – see “Live tankers” in docs/DEPLOY.md.</div>
+      )}
+      {t.on && ais?.status === 'loading' && <div className="small muted">Loading ship positions…</div>}
+      {t.on && (
+        <div className="tanker-cats">
+          {VESSEL_CATEGORIES.map((c) => (
+            <label key={c} className="tanker-row">
+              <input type="checkbox" checked={t.cats[c]} onChange={() => patch({ cats: { ...t.cats, [c]: !t.cats[c] } })} />
+              <img className="legend-ship" src={shipIconUrl(c)} alt="" />
+              <span>{VESSEL_LABELS[c]}{VESSEL_HINTS[c] && <span className="muted small"> {VESSEL_HINTS[c]}</span>}</span>
+              <span className="muted small">{counts[c] ?? ''}</span>
+            </label>
+          ))}
+          <label className="switch-row">
+            <input type="checkbox" checked={t.tracks} onChange={() => patch({ tracks: !t.tracks })} />
+            <span className="switch" />
+            <span>Tracks, last 48 h</span>
+          </label>
+          <div className="small muted">Click a ship for where it loaded and discharged. Positions move with course and speed between reports.</div>
+        </div>
+      )}
+    </>
   );
 }

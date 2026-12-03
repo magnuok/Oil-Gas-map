@@ -1,4 +1,4 @@
-export type FeatureKind = 'field' | 'discovery' | 'facility' | 'pipeline' | 'wellbore' | 'licence' | 'flare';
+export type FeatureKind = 'field' | 'discovery' | 'facility' | 'pipeline' | 'wellbore' | 'licence' | 'flare' | 'vessel';
 
 /** Common properties – every feature from every region has these. */
 export interface BaseProps {
@@ -107,6 +107,16 @@ export interface LayerState {
   hcFilter: 'all' | 'oil' | 'gas';
   producingOnly: boolean;
   world: WorldLayers;
+  /** live tankers from AIS (src/lib/ais.ts) */
+  tankers: TankerLayers;
+}
+
+export interface TankerLayers {
+  on: boolean;
+  /** categories shown (shuttle, crude, lng, lpg, product) */
+  cats: Record<'shuttle' | 'crude' | 'lng' | 'lpg' | 'product', boolean>;
+  /** draw the 48 h tracks of every shown ship (the selected ship's track is always drawn) */
+  tracks: boolean;
 }
 
 export interface CompanyField {

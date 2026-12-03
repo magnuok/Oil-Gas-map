@@ -80,3 +80,33 @@ refresh takes ~15–20).
 * The snapshots committed in `public/data` are only the starting point and the data for local development;
   the bucket's `snapshot/` folder is the live source of truth. `npm run data:pull` (with the R2 variables
   set) brings it to a local checkout.
+
+## Live tankers (AIS)
+
+The *Tankers* layer reads `live/ais/vessels.json` (and `tracks.json` when tracks are shown) from the bucket –
+outside the versioned data, so it can change every few hours without a new data version.
+`.github/workflows/ais.yml` runs every hour while the repository is public, every 4 hours when it is private: it downloads the previous run (`node scripts/r2.mjs pull-live`), reads
+BarentsWatch and/or listens to aisstream.io for 4 minutes (`scripts/fetch-ais.mjs`), keeps the oil & gas tankers,
+records their calls at loading sites and uploads the result (`push-live`, cached for 2 minutes). It needs the R2
+settings above plus at least one AIS source:
+
+| Kind | Name | Where to get it |
+|---|---|---|
+| Secret | `AISSTREAM_API_KEY` | free account at [aisstream.io](https://aisstream.io) → API keys. Worldwide, from volunteer coastal receivers: good near coasts and ports, gaps far offshore. |
+| Secret | `BARENTSWATCH_CLIENT_ID` | [BarentsWatch](https://www.barentswatch.no/minside/) → *My page* → API clients → new client of type **AIS**. Norwegian waters incl. the shelf (the Coastal Administration's base stations and satellites) – this is where the shuttle tankers are. |
+| Secret | `BARENTSWATCH_CLIENT_SECRET` | the secret of that client |
+| Variable (optional) | `AIS_MINUTES` | minutes to listen to aisstream.io per run (default 4) |
+
+Without an AIS source the workflow skips (a few seconds).
+
+**Free-tier budget.** Actions are free for public repositories – then the workflow runs hourly. GitHub Free includes
+2 000 Actions minutes a month for private repositories, every job rounded up to whole minutes; a private repository
+automatically gets only the 4-hourly runs (the in-between hours are skipped at job level, at no cost): ~180 runs a month, a sparse
+checkout (scripts + loading sites only) and ~1 billed minute per run with BarentsWatch alone (≈ 180 min/month),
+~5 with aisstream added (≈ 900 min/month) – leaving room for the deploys and the monthly data refresh. Hourly
+runs would cost ~4× that; check *Settings → Billing → Usage* before making the schedule denser.
+R2: ~360 writes a month (free tier: 1 M); the app re-checks `vessels.json` every 15 minutes while open (reads: 10 M free).
+
+Locally: `AISSTREAM_API_KEY=… npm run data:ais -- --minutes 5` writes `public/data/ais/` (gitignored), which
+`npm run dev` serves; run it again to extend the visits and tracks. The app's map only shows ships whose last
+report is at most 72 hours old; positions older than 6 hours are drawn faded.

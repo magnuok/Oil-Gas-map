@@ -7,3 +7,5 @@ dist
 # vector tiles + lookups – built from public/data by scripts/build-tiles.mjs
 public/data/tiles
 public/data/.tiles-*
+# live AIS positions – written by scripts/fetch-ais.mjs, published to R2 by .github/workflows/ais.yml
+public/data/ais
