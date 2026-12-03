@@ -656,3 +656,15 @@ details p { line-height: 1.55; color: var(--text); opacity: 0.9; }
 .country-row input { margin: 0; }
 .country-banner { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px; margin: 0 0 12px; display: grid; gap: 4px; }
 .country-banner .link-btn { justify-self: start; padding: 0; }
+
+/* live tankers (AIS) */
+.tanker-cats { margin: 2px 0 4px; }
+.tanker-cats .tanker-row { display: grid; grid-template-columns: 18px 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 5px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+.tanker-cats .tanker-row:hover { background: var(--hover); }
+.legend-ship { width: 14px; height: 14px; }
+.visit-list { list-style: none; margin: 6px 0 12px; padding: 0; }
+.visit-list li { padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.visit-list .link-btn { padding: 0; }
+.visit-result { font-weight: 600; }
+.visit-result.loaded { color: #16a34a; }
+.visit-result.discharged { color: #d97706; }

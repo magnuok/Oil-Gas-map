@@ -33,6 +33,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const own = url.origin === self.location.origin && url.pathname.includes('/data/');
   if (!own && url.origin !== DATA_ORIGIN) return;
+  // live AIS positions change every few minutes – always from the network
+  if (url.pathname.includes('/ais/')) return;
   if (url.pathname.endsWith('.pmtiles') && url.searchParams.has('v')) e.respondWith(rangeCached(req, url));
   else if (url.pathname.includes('/tiles/lookup/') && url.searchParams.has('v')) e.respondWith(cacheFirst(req, DATA_CACHE));
   else if (/\.json$/.test(url.pathname) && !/manifest\.json|tiles\/index\.json|current\.json/.test(url.pathname)) e.respondWith(staleWhileRevalidate(req));

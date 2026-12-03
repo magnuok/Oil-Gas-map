@@ -1,0 +1,67 @@
+name: Live tankers (AIS)
+
+# Listens to AIS for a few minutes, keeps the oil & gas tankers (scripts/fetch-ais.mjs) and publishes
+# live/ais/vessels.json + tracks.json to the R2 bucket, where the app reads them (Tankers layer).
+# Each run starts from the previous files, so visits (where a tanker loaded / discharged) and 48 h
+# tracks build up over time.
+#
+# Setup (docs/DEPLOY.md → "Live tankers"): the R2 variables/secrets of data-refresh.yml, plus
+#   secrets.AISSTREAM_API_KEY                                   free key from https://aisstream.io (worldwide)
+#   secrets.BARENTSWATCH_CLIENT_ID / BARENTSWATCH_CLIENT_SECRET AIS client from https://www.barentswatch.no/minside/
+#                                                                (Norwegian waters incl. the shelf – shuttle tankers)
+# Either source alone works. Without any of them the job does nothing.
+#
+# Cost: every run uses ~10 runner minutes. Public repositories run Actions for free; on a private
+# repository hourly runs use ~7 000 of the monthly minutes – make the schedule sparser there.
+on:
+  schedule:
+    - cron: '7 * * * *' # hourly (GitHub may start scheduled runs late under load)
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Minutes to listen to the aisstream.io feed'
+        default: '8'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ais
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AISSTREAM_API_KEY: ${{ secrets.AISSTREAM_API_KEY }}
+      BARENTSWATCH_CLIENT_ID: ${{ secrets.BARENTSWATCH_CLIENT_ID }}
+      BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
+    steps:
+      - name: Check configuration
+        id: cfg
+        run: |
+          if [ -z "$R2_BUCKET" ] || { [ -z "$AISSTREAM_API_KEY" ] && [ -z "$BARENTSWATCH_CLIENT_ID" ]; }; then
+            echo "::notice::Live tankers are not configured (R2 bucket + an AIS source) – skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.cfg.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.cfg.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.cfg.outputs.skip != 'true'
+        run: npm ci --ignore-scripts
+      # loading sites (FPSOs, buoys, terminals) come from the committed snapshots; the previous run from live/
+      - if: steps.cfg.outputs.skip != 'true'
+        run: node scripts/r2.mjs pull-live
+      - if: steps.cfg.outputs.skip != 'true'
+        run: node scripts/fetch-ais.mjs --minutes ${{ inputs.minutes || '8' }}
+      - if: steps.cfg.outputs.skip != 'true'
+        run: node scripts/r2.mjs push-live

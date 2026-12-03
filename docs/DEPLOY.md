@@ -80,3 +80,25 @@ refresh takes ~15–20).
 * The snapshots committed in `public/data` are only the starting point and the data for local development;
   the bucket's `snapshot/` folder is the live source of truth. `npm run data:pull` (with the R2 variables
   set) brings it to a local checkout.
+
+## Live tankers (AIS)
+
+The *Tankers* layer reads `live/ais/vessels.json` (and `tracks.json` when tracks are shown) from the bucket –
+outside the versioned data, so it can change every hour without a new data version.
+`.github/workflows/ais.yml` runs hourly: it downloads the previous run (`node scripts/r2.mjs pull-live`), listens to
+AIS for ~8 minutes (`scripts/fetch-ais.mjs`), keeps the oil & gas tankers, records their calls at loading sites and
+uploads the result (`push-live`, cached for 2 minutes). It needs the R2 settings above plus at least one AIS source:
+
+| Kind | Name | Where to get it |
+|---|---|---|
+| Secret | `AISSTREAM_API_KEY` | free account at [aisstream.io](https://aisstream.io) → API keys. Worldwide, from volunteer coastal receivers: good near coasts and ports, gaps far offshore. |
+| Secret | `BARENTSWATCH_CLIENT_ID` | [BarentsWatch](https://www.barentswatch.no/minside/) → *My page* → API clients → new client of type **AIS**. Norwegian waters incl. the shelf (the Coastal Administration's base stations and satellites) – this is where the shuttle tankers are. |
+| Secret | `BARENTSWATCH_CLIENT_SECRET` | the secret of that client |
+
+Without them the workflow skips. Cost: ~10 runner minutes per run – free on a public repository; on a private one
+hourly runs use more than the free Actions minutes, so change the `cron` line to every few hours there.
+R2: two writes and a handful of reads per run.
+
+Locally: `AISSTREAM_API_KEY=… npm run data:ais -- --minutes 5` writes `public/data/ais/` (gitignored), which
+`npm run dev` serves; run it again to extend the visits and tracks. The app's map only shows ships whose last
+report is at most 72 hours old; positions older than 6 hours are drawn faded.

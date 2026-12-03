@@ -13,6 +13,8 @@ import { DASH_SEQUENCE, WORLD_INTERACTIVE, WORLD_LAYER_IDS, WORLD_SOURCES, addFl
 import { HISTORY_INTERACTIVE, HISTORY_LAYER_IDS, HISTORY_SOURCES, buildHistoryBubbles, buildHistoryEvents, buildHistoryLayers, type HistoryBubbleProps, type HistoryEventProps } from './history';
 import { EVENT_KIND_LABELS } from '../config/historyEvents';
 import type { LocateStatus, UserLocation } from '../lib/nearby';
+import { VESSEL_INTERACTIVE, VESSEL_LAYER_IDS, VESSEL_SOURCES, addVesselIcons, buildTrackData, buildVesselData, buildVesselLayers, type VesselFeatureProps } from './vessels';
+import { VESSEL_LABELS, loadTracks, type TracksFile, type VesselsFile } from '../lib/ais';
 
 /** Timeline state mirrored to the map while the History tab is open */
 export interface MapHistory {
@@ -60,11 +62,13 @@ interface Props {
   heading?: number | null;
   /** Near me search radius drawn around the user */
   nearbyCircle?: { lon: number; lat: number; km: number } | null;
+  /** live tankers (AIS) – drawn while layers.tankers.on */
+  vessels?: VesselsFile | null;
 }
 
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
-const PICK_ORDER = [HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
+const PICK_ORDER = [...VESSEL_INTERACTIVE, HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
 
 /** A blank style used when ?basemap=none or when the basemap CDN is unreachable. */
 const BLANK: StyleSpecification = {
@@ -78,7 +82,11 @@ const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>) =>
   new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : s.imagery === 'satellite' ? SATELLITE : BASEMAPS[s.basemap];
 const styleKey = (s: Pick<LayerState, 'basemap' | 'imagery'>) => `${s.basemap}/${s.imagery}`;
 
-export default function MapView({ regions, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null }: Props) {
+export default function MapView({ regions, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null, vessels = null }: Props) {
+  const vesselsRef = useRef(vessels);
+  vesselsRef.current = vessels;
+  const tracksRef = useRef<TracksFile | null>(null);
+  const vesselTimer = useRef<number | null>(null);
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const ref = useRef<HTMLDivElement>(null);
@@ -182,6 +190,7 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
       styleReady.current = true;
       addFacilityIcons(map);
       addFlowArrowIcons(map);
+      addVesselIcons(map);
       syncLayers(map);
     });
     map.on('error', (e) => {
@@ -222,6 +231,7 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     return () => {
       styleReady.current = false;
       stopDashAnimation();
+      stopVesselTimer();
       map.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -286,6 +296,67 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     else stopDashAnimation();
     applySelected(map);
     applyShares(map);
+    syncVessels(map);
+  }
+
+  // --- live tankers ------------------------------------------------------------
+  const vesselsShown = () => {
+    const t = layersRef.current.tankers;
+    return !!t?.on && !historyRef.current && !!vesselsRef.current;
+  };
+  const selectedMmsi = () => (selIdRef.current?.startsWith('ais-') ? Number(selIdRef.current.slice(4)) : null);
+
+  /** Sources + layers of the tankers, on top of everything else; starts the movement timer. */
+  function syncVessels(map: MLMap) {
+    if (!styleReady.current) return;
+    for (const id of VESSEL_LAYER_IDS) if (map.getLayer(id)) map.removeLayer(id);
+    if (!vesselsShown()) {
+      stopVesselTimer();
+      return;
+    }
+    for (const id of Object.values(VESSEL_SOURCES)) {
+      if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, promoteId: id === VESSEL_SOURCES.vessels ? 'id' : undefined });
+    }
+    for (const layer of buildVesselLayers(darkMap(layersRef.current))) map.addLayer(layer);
+    const t = layersRef.current.tankers;
+    if (t.tracks || selectedMmsi() != null) {
+      loadTracks().then((tracks) => {
+        tracksRef.current = tracks;
+        if (mapRef.current === map) updateVessels(map, true);
+      });
+    }
+    updateVessels(map, true);
+    startVesselTimer(map);
+  }
+
+  /** Move every ship to its estimated position now (and redraw the tracks, which end there). */
+  function updateVessels(map: MLMap, withTracks = false) {
+    const data = vesselsRef.current;
+    const src = map.getSource(VESSEL_SOURCES.vessels) as GeoJSONSource | undefined;
+    if (!data || !src) return;
+    const { cats, tracks } = layersRef.current.tankers;
+    const now = Date.now() / 1000;
+    src.setData(buildVesselData(data.vessels, cats, now));
+    if (withTracks) {
+      const only = tracks ? null : selectedMmsi();
+      const trackSrc = map.getSource(VESSEL_SOURCES.tracks) as GeoJSONSource | undefined;
+      trackSrc?.setData(tracks || only != null ? buildTrackData(tracksRef.current, data.vessels, cats, only, now) : { type: 'FeatureCollection', features: [] });
+    }
+  }
+
+  function startVesselTimer(map: MLMap) {
+    if (vesselTimer.current != null) return;
+    let n = 0;
+    vesselTimer.current = window.setInterval(() => {
+      if (mapRef.current !== map || !map.getSource(VESSEL_SOURCES.vessels)) return stopVesselTimer();
+      if (document.hidden) return;
+      // ships move a few metres per second: a step every 3 s is smooth enough at any zoom a person uses
+      updateVessels(map, ++n % 10 === 0);
+    }, 3000);
+  }
+  function stopVesselTimer() {
+    if (vesselTimer.current != null) window.clearInterval(vesselTimer.current);
+    vesselTimer.current = null;
   }
 
   /**
@@ -463,6 +534,13 @@ export default function MapView({ regions, extras, disabledSources, tilesUrl, la
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedCountry]);
 
+  // new AIS file, or a ship (de)selected: redraw ships and tracks
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && styleReady.current) syncVessels(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vessels, selectedId?.startsWith('ais-') ? selectedId : null]);
+
   // a layer source was switched on/off: new filters and credits (the features are already in the tiles)
   const scopeKey = `${extrasKey}|${disabledSources.join(',')}`;
   const firstScope = useRef(true);
@@ -606,6 +684,12 @@ function safeJson(v: string): unknown {
 const twh = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v).toLocaleString('en')} TWh`);
 
 function hoverText(f: MapGeoJSONFeature, state: LayerState): { name: string; sub: string } {
+  if (f.source === VESSEL_SOURCES.vessels) {
+    const p = f.properties as VesselFeatureProps;
+    const label = VESSEL_LABELS[p.cat].replace(/s$/, '').replace(/s &/, ' &');
+    const speed = p.sog != null && p.sog >= 1 ? ` · ${p.sog.toFixed(1)} kn` : ' · stopped';
+    return { name: p.name, sub: `${label}${speed}${p.dest ? ` → ${p.dest}` : ''}` };
+  }
   if (f.source === HISTORY_SOURCES.bubbles) {
     const p = f.properties as HistoryBubbleProps;
     return { name: p.name, sub: p.sub };
