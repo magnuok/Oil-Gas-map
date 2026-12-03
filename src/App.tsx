@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './map/MapView';
+import { facilityLayer } from './map/layers';
 import LayerControl, { LayersPanel } from './components/LayerControl';
 import Explore from './components/Explore';
 import FeatureDetail from './components/FeatureDetail';
@@ -35,6 +36,7 @@ const DEFAULT_LAYERS: LayerState = {
     bubbles: true,
     discoveries: true,
     facilities: true,
+    downstream: true,
     subsea: false,
     flaring: false,
     pipelines: true,
@@ -504,7 +506,7 @@ export default function App() {
   const pickNearby = useCallback(
     (item: NearbyItem) => {
       const need =
-        item.kind === 'facility' ? (item.props.category === 'subsea' ? 'subsea' : 'facilities')
+        item.kind === 'facility' ? facilityLayer(item.props.category)
           : item.kind === 'field' ? 'fields' : item.kind === 'discovery' ? 'discoveries' : 'pipelines';
       setLayers((l) => (l.visible[need] && l.mode !== 'world' ? l : { ...l, mode: l.mode === 'world' ? 'both' : l.mode, visible: { ...l.visible, [need]: true } }));
       clicked.current = { ...item.props, region: item.region }; // shown at once; the lookup with all properties follows
@@ -602,7 +604,7 @@ export default function App() {
     if (!selected) return;
     const need =
       selected.kind === 'facility'
-        ? selected.category === 'subsea' ? 'subsea' : 'facilities'
+        ? facilityLayer(selected.category)
         : selected.kind === 'field' ? 'fields'
           : selected.kind === 'discovery' ? 'discoveries'
             : selected.kind === 'pipeline' ? 'pipelines'

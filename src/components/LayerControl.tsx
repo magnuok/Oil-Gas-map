@@ -11,6 +11,7 @@ const MAIN_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'fields', label: 'Fields' },
   { id: 'bubbles', label: 'Production bubbles', hint: 'size = output' },
   { id: 'facilities', label: 'Platforms & plants' },
+  { id: 'downstream', label: 'Refineries, LNG & terminals', hint: 'by capacity' },
   { id: 'pipelines', label: 'Pipelines' },
   { id: 'discoveries', label: 'Discoveries', hint: 'not yet developed' },
   { id: 'density', label: 'Infrastructure density', hint: 'glow when zoomed out' },
@@ -180,10 +181,10 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [] 
             </details>
           )}
 
-          {(state.visible.facilities || state.visible.subsea || state.visible.pipelines || state.visible.flaring) && (
+          {(state.visible.facilities || state.visible.downstream || state.visible.subsea || state.visible.pipelines || state.visible.flaring) && (
             <details className="legend-details">
               <summary>Map symbols</summary>
-              {(state.visible.facilities || state.visible.subsea) && (
+              {(state.visible.facilities || state.visible.downstream || state.visible.subsea) && (
                 <div className="legend">
                   {Object.entries(FACILITY_LABELS)
                     .filter(([k]) => k !== 'other')

@@ -58,6 +58,7 @@ export type SourceId = keyof typeof SOURCES;
 
 /** Which sources a UI layer needs (sources are lazily loaded the first time a layer is shown). */
 export const LAYER_SOURCES: Record<LayerId, SourceId> = {
+  downstream: 'facilities',
   density: 'density',
   fields: 'fields',
   discoveries: 'discoveries',
@@ -70,6 +71,12 @@ export const LAYER_SOURCES: Record<LayerId, SourceId> = {
   grid: 'grid',
   bubbles: 'fieldpoints',
 };
+
+/** Facility categories of the "Refineries, LNG & terminals" layer – away from the oil fields, drawn smaller. */
+export const DOWNSTREAM = ['refinery', 'lng', 'terminal'];
+/** Layer of a facility: subsea templates and downstream plants have toggles of their own. */
+export const facilityLayer = (category: unknown): LayerId =>
+  category === 'subsea' ? 'subsea' : DOWNSTREAM.includes(String(category)) ? 'downstream' : 'facilities';
 
 const match = (prop: string, colors: Record<string, string>, fallback: string): ExpressionSpecification =>
   ['match', ['get', prop], ...Object.entries(colors).flat(), fallback] as unknown as ExpressionSpecification;
@@ -146,10 +153,13 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
   const subsea = withTime(['all', ['==', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
   const surface = withTime(
     // thousands of compressor stations in North America: only from zoom 5
-    ['all', ['!=', ['get', 'category'], 'subsea'], state.showInactive ? true : ['get', 'active'], ['any', ['!=', ['get', 'category'], 'compressor'], ['>=', ['zoom'], 5]]],
+    ['all', ['!=', ['get', 'category'], 'subsea'], ['!', ['in', ['get', 'category'], ['literal', DOWNSTREAM]]], state.showInactive ? true : ['get', 'active'], ['any', ['!=', ['get', 'category'], 'compressor'], ['>=', ['zoom'], 5]]],
     time,
     ['get', 'startup'],
   );
+  const downstream = withTime(['all', ['in', ['get', 'category'], ['literal', DOWNSTREAM]], state.showInactive ? true : ['get', 'active']], time, ['get', 'startup']);
+  // size by capacity (kboe/d): 0.8× for a small terminal, up to 1.2× for the largest refineries and LNG plants
+  const capScale = ['min', 1.2, ['+', 0.8, ['/', ['coalesce', ['get', 'cap'], 0], 1000]]];
 
   return [
     // --- Infrastructure density – a glow where platforms and plants cluster, fading out as they appear -------
@@ -390,6 +400,60 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
         },
       },
     },
+    // --- Refineries, LNG plants & terminals – smaller and fainter, under the production facilities --------
+    {
+      group: 'downstream',
+      layer: {
+        id: 'downstream-halo',
+        type: 'circle',
+        source: 'facilities',
+        filter: downstream,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 6, 10, 14] as unknown as ExpressionSpecification,
+          'circle-color': 'rgba(0,0,0,0)',
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': selected(3, hover(2, 0)),
+        },
+      },
+    },
+    {
+      group: 'downstream',
+      layer: {
+        id: 'downstream-icon',
+        type: 'symbol',
+        source: 'facilities',
+        filter: downstream,
+        layout: {
+          'icon-image': ['concat', 'fc-', ['get', 'category'], ['case', ['get', 'processing'], '-p', '']] as unknown as ExpressionSpecification,
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, ['*', 0.3, capScale], 6, ['*', 0.5, capScale], 9, ['*', 0.85, capScale], 11, 1] as unknown as ExpressionSpecification,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['-', 0, ['coalesce', ['get', 'cap'], 0]] as unknown as ExpressionSpecification,
+        },
+        paint: {
+          'icon-opacity': ['interpolate', ['linear'], ['zoom'], 3, ['case', ['get', 'active'], 0.5, 0.25], 7, ['case', ['get', 'active'], 0.95, 0.4]] as unknown as ExpressionSpecification,
+        },
+      },
+    },
+    {
+      group: 'downstream',
+      layer: {
+        id: 'downstream-label',
+        type: 'symbol',
+        source: 'facilities',
+        minzoom: 8,
+        filter: downstream,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': 10,
+          'text-font': textFont,
+          'text-offset': [0, 1.2],
+          'text-anchor': 'top',
+          'text-optional': true,
+        },
+        paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.2 },
+      },
+    },
     // --- Surface facilities (icons by type) --------------------------------
     {
       group: 'facilities',
@@ -517,6 +581,7 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
 /** Click priority: points first, then lines, then polygons. */
 export const INTERACTIVE_LAYERS = [
   'facilities-icon',
+  'downstream-icon',
   'subsea-icon',
   'flaring-circle',
   'bubbles-circle',

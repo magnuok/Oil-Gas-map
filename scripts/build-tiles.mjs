@@ -51,7 +51,7 @@ const LAYERS = {
     file: 'facilities',
     minzoom: (p) => {
       if (p.category === 'subsea' || p.category === 'compressor') return 5;
-      if (p.category === 'refinery' || p.category === 'lng') return 0;
+      if (p.category === 'refinery' || p.category === 'lng') return 3;
       if (p.processing) return 3;
       return 4;
     },
@@ -74,7 +74,18 @@ const LAYERS = {
  * four children can only move a feature up, so it stays in from then on); by `maxZoom` everything is in.
  * The production bubbles keep their production thresholds – they also feed the "In view" statistics.
  */
-const FACILITY_SCORE = { refinery: 900, lng: 900, terminal: 500, gasplant: 400, loading: 300, floater: 250, ship: 250, onshore: 150, fixed: 20, landfall: 10, wind: 5, other: 5, subsea: 2, compressor: 1 };
+const FACILITY_SCORE = { floater: 250, ship: 250, onshore: 150, loading: 150, fixed: 20, landfall: 10, wind: 5, other: 5, subsea: 2, compressor: 1 };
+/** Downstream / midstream plants: ranked below every production facility with processing, big ones first. */
+const PLANT_SCORE = { refinery: 60, lng: 60, gasplant: 40, terminal: 20 };
+
+/** "130 000 bbl/d", "546 MMcf/d (≈ 4.2 Mt/yr LNG)", "90 MMcf/d gas" → thousand barrels of oil equivalent per day. */
+function capacityKboed(text) {
+  const m = /([\d\s.,]+)\s*(bbl\/d|MMcf\/d)/i.exec(String(text ?? ''));
+  if (!m) return undefined;
+  const v = Number(m[1].replace(/[\s,]/g, ''));
+  if (!Number.isFinite(v) || v <= 0) return undefined;
+  return Math.round((m[2].toLowerCase() === 'bbl/d' ? v / 1000 : v * 0.178) * 10) / 10; // 1 MMcf ≈ 178 boe
+}
 const fieldScore = (p) => (Number(p.oe12) || 0) + (Number(p.areaKm2) || 0) / 2000;
 const RANKED = {
   // production first (MSm³ o.e./yr); a big undeveloped outline counts like a small producer (2000 km² ≈ 1)
@@ -83,9 +94,11 @@ const RANKED = {
     perTile: 64,
     maxZoom: 8,
     score: (p) =>
-      (FACILITY_SCORE[p.category] ?? 10) + (p.processing ? 400 : 0) +
-      // named platforms before satellite detections
-      (/SATELLITE-DETECTED/i.test(String(p.type ?? '')) ? 0 : 10),
+      p.category in PLANT_SCORE
+        ? PLANT_SCORE[p.category] + Math.min(300, Number(p.cap) || 0)
+        : (FACILITY_SCORE[p.category] ?? 10) + (p.processing ? 400 : 0) +
+          // named platforms before satellite detections
+          (/SATELLITE-DETECTED/i.test(String(p.type ?? '')) ? 0 : 10),
   },
   // diameter in inches; named trunk lines and long lines first
   pipelines: { perTile: 64, maxZoom: 7, score: (p, b) => (Number(p.dimension) || 0) + (p.label ? 40 : 0) + Math.min(60, Math.hypot(b[2] - b[0], b[3] - b[1]) * 10) },
@@ -132,7 +145,7 @@ const DENSITY_SKIP = new Set(['landfall', 'wind', 'other']);
 /** Properties used by src/map/layers.ts (styles, filters) and MapView (hover) – everything else stays in the lookup. */
 const TILE_PROPS = new Set([
   'id', 'kind', 'name', 'region', 'src', 'sup', 'category', 'processing', 'active', 'startup', 'status', 'hc', 'oe12', 'areaKm2',
-  'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator', 'country',
+  'cap', 'discoveryYear', 'startYear', 'fieldNpdid', 'phase', 'medium', 'dimension', 'label', 'latest', 'from', 'vols', 'type', 'content', 'operator', 'country',
 ]);
 
 /**
@@ -235,6 +248,10 @@ export async function build({ ifMissing = false } = {}) {
         if (p.country == null && countryOfField.has(p.id)) p.country = countryOfField.get(p.id);
         if (supersededBy.has(p.id)) p.sup = supersededBy.get(p.id);
         delete p.supersedes;
+        if (layer === 'facilities' && p.capacity && p.cap == null) {
+          const cap = capacityKboed(p.capacity);
+          if (cap) p.cap = cap;
+        }
         const props = {};
         for (const [k, v] of Object.entries(p)) if (v != null && TILE_PROPS.has(k)) props[k] = tileValue(v);
         const feature = { type: 'Feature', geometry: f.geometry, properties: props };

@@ -72,7 +72,7 @@ export interface Summary {
   topFields: { id: string; name: string; oe12: number; hc: string }[];
 }
 
-export type LayerId = 'density' | 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'subsea' | 'flaring' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
+export type LayerId = 'density' | 'fields' | 'bubbles' | 'discoveries' | 'facilities' | 'downstream' | 'subsea' | 'flaring' | 'pipelines' | 'wellbores' | 'licences' | 'grid';
 
 export type WorldMetric = 'balance' | 'production' | 'consumption';
 export type WorldFuel = 'total' | 'oil' | 'gas';

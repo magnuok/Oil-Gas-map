@@ -22,7 +22,8 @@ more detailed as you zoom in – there is no region to pick, like Google Maps or
 
 ## Features
 * Vector map (MapLibre GL) in a **Paper** (default) or **Ink** theme, with toggleable layers: fields, **production bubbles**
-  (area ∝ output), discoveries, platforms & plants (icons by type, gold ring = processing),
+  (area ∝ output), discoveries, platforms & plants (icons by type, gold ring = processing), **refineries, LNG & terminals** (own toggle;
+  smaller and fainter when zoomed out, sized by capacity – OGIM capacity converted to kboe/d),
   subsea templates, pipelines (by medium & diameter), wellbores, production licences, quadrant grid.
 * **Supplementary data sources** merged into every region they cover and switchable under
   *Layers → Data sources*: OGIM refineries, LNG terminals, gas plants, petroleum terminals, compressor
@@ -104,8 +105,9 @@ The snapshots in `public/data/<region>/` are the source of truth, but the app do
 
 Switching layer sources on/off is a map filter, not a download. **Level of detail is ranked per tile**:
 for fields, platforms & plants, pipelines and flare sites, every tile of zoom *z* holds only the most important
-features in it (48–64 per tile: production and size for fields; refineries, LNG, terminals and processing
-plants before platforms, subsea templates and compressor stations; diameter, name and length for pipelines;
+features in it (48–64 per tile: production and size for fields; production facilities with processing
+(platforms, FPSOs, onshore plants) first, then refineries, LNG plants, terminals and gas plants by capacity,
+then other platforms, subsea templates and compressor stations; diameter, name and length for pipelines;
 flared volume for flare sites). A feature joins the map at the first zoom where it ranks in its tile, so busy
 areas (Gulf of Mexico, Permian, North Sea) stay readable while sparse ones show their small fields early;
 by zoom 7–8 everything is in. Production bubbles keep fixed production thresholds (they also feed *Explore*),
