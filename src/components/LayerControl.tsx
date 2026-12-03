@@ -40,9 +40,9 @@ interface Props {
   onChange: (s: LayerState) => void;
   open: boolean;
   onToggle: () => void;
-  /** supplementary layer sources covering the selected regions (switchable under "Data sources") */
+  /** supplementary layer sources (switchable under "Data sources") */
   extras?: ExtraSource[];
-  /** countries of the selected regions (country filter) */
+  /** countries with production in the data (country filter) */
   countryOptions?: CountryOption[];
 }
 
@@ -216,7 +216,7 @@ export function LayersPanel({ state, onChange, extras = [], countryOptions = [] 
   );
 }
 
-/** Show only some countries of the selected regions (e.g. Netherlands and Denmark in "Rest of Europe"). */
+/** Show only some countries (e.g. to compare the Netherlands and Denmark). */
 function CountryFilter({ state, set, options }: { state: LayerState; set: (patch: Partial<LayerState>) => void; options: CountryOption[] }) {
   const picked = new Set(state.countries ?? []);
   const [q, setQ] = useState('');

@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './map/MapView';
 import LayerControl, { LayersPanel } from './components/LayerControl';
-import Overview from './components/Overview';
+import Explore from './components/Explore';
 import FeatureDetail from './components/FeatureDetail';
 import Countries from './components/Countries';
 import History from './components/History';
 import TimelineBar from './components/TimelineBar';
-import Search from './components/Search';
+import Search, { type SearchPick } from './components/Search';
 import Settings from './components/Settings';
 import QuickFilters from './components/QuickFilters';
 import Logo from './components/Logo';
 import Nearby from './components/Nearby';
-import { compass as compassPoint, findNearby, formatKm, useGeolocation, type NearbyItem } from './lib/nearby';
+import { compass as compassPoint, formatKm, useGeolocation, type NearbyItem } from './lib/nearby';
 import { useCompass } from './lib/compass';
 import { requestNotifications, useProximityAlerts } from './lib/proximity';
 import { CompanyDetail, CompanyList } from './components/Companies';
-import { REGIONS, REGION_GROUPS, regionById, regionsInGroup, type RegionGroup } from './config/regions';
+import { REGIONS, regionById } from './config/regions';
 import { HISTORY_EVENTS, HISTORY_EVENTS_BY_ID } from './config/historyEvents';
 import { FIRST_EVENT_YEAR, latestEventUpTo } from './lib/history';
 import { useIsMobile } from './lib/useMobile';
@@ -23,8 +23,9 @@ import { useSheet } from './lib/sheet';
 import { loadExtraSources, type ExtraSource } from './lib/extras';
 import { countryName, type CountryOption } from './lib/countryNames';
 import { loadLookup, loadTileIndex, lookupFeature, tilesUrl, type TileIndex } from './lib/tiles';
+import { loadSearchMain, loadSearchMore, searchEntry, type SearchEntry } from './lib/search';
 import { invalidateData, loadCompanies, loadCountries, loadCountryOutlines, loadHistory, loadSummary } from './lib/data';
-import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, WorldLayers } from './types';
+import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, HistoryState, LayerState, MapMode, Summary, ViewStats, WorldLayers } from './types';
 
 const DEFAULT_LAYERS: LayerState = {
   mode: 'regions',
@@ -55,22 +56,34 @@ const DEFAULT_LAYERS: LayerState = {
 
 const WORLD_BBOX: [number, number, number, number] = [-170, -55, 180, 75];
 const ALL_REGION_IDS = REGIONS.filter((r) => r.available).map((r) => r.id);
-type Tab = 'overview' | 'nearby' | 'companies' | 'countries' | 'history';
-const TAB_LABELS: Record<Tab, string> = { overview: 'Overview', nearby: 'Near me', companies: 'Companies', countries: 'Countries', history: 'History' };
-const TAB_HINTS: Partial<Record<Tab, string>> = { nearby: 'What is near your current location', history: 'Oil & gas production through time' };
+/** Width of the navigation rail and the side panel on desktop (px) – keep in step with styles.css. */
+const RAIL_W = 72;
+const PANEL_W = 400;
+
+type Tab = 'explore' | 'companies' | 'countries' | 'history' | 'nearby';
+const TABS: Tab[] = ['explore', 'companies', 'countries', 'history', 'nearby'];
+const TAB_LABELS: Record<Tab, string> = { explore: 'Explore', companies: 'Companies', countries: 'Countries', history: 'History', nearby: 'Near me' };
+const TAB_HINTS: Record<Tab, string> = {
+  explore: 'What is in view: production, largest fields and operators',
+  companies: 'Who produces: companies ranked by production and reserves',
+  countries: 'Country production, consumption and trade flows',
+  history: 'Oil & gas production through time',
+  nearby: 'What is near your current location',
+};
 /** Panels shown over the current tab: settings (theme + data sources) and – on phones – the map layers. */
 type Overlay = 'settings' | 'layers';
 const svg = (d: React.ReactNode) => (
   <svg className="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
 );
 const TAB_ICONS: Record<Tab, React.ReactNode> = {
-  overview: svg(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>),
+  explore: svg(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>),
   nearby: svg(<><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.5" fill="currentColor" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>),
   companies: svg(<><rect x="4" y="3" width="10" height="18" rx="1" /><path d="M14 9h6v12h-6M7 7h4M7 11h4M7 15h4" /></>),
   countries: svg(<><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>),
   history: svg(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
 };
 const GearIcon = () => svg(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>);
+const MenuIcon = () => svg(<><path d="M4 7h16M4 12h16M4 17h16" /></>);
 /** How long playback lingers on a year that has a storyline event (ms) */
 const EVENT_HOLD_MS = 2500;
 
@@ -84,32 +97,40 @@ function loadLayerPrefs(): LayerState {
   return DEFAULT_LAYERS;
 }
 
+/** Region of a feature id ("no-field-43506" → "no"); OGIM / flaring ids carry no region. */
+const regionOfId = (id: string) => {
+  const r = id.split('-')[0];
+  return ALL_REGION_IDS.includes(r) ? r : null;
+};
+
+/** Where the map starts without a #map= position: old ?region= links frame those regions, else the world. */
+function startBounds(params: URLSearchParams): [number, number, number, number] {
+  const requested = (params.get('region') ?? '').split(',').filter((id) => ALL_REGION_IDS.includes(id));
+  if (!requested.length) return WORLD_BBOX;
+  return requested.map((id) => regionById(id).bbox).reduce((b, r) => [Math.min(b[0], r[0]), Math.min(b[1], r[1]), Math.max(b[2], r[2]), Math.max(b[3], r[3])]);
+}
+
 export default function App() {
   const params = new URLSearchParams(location.search);
-  const [regions, setRegionsState] = useState(() => {
-    const requested = params.get('region')?.split(',') ?? [];
-    if (requested.includes('all')) return ALL_REGION_IDS;
-    const available = REGIONS.filter((r) => r.available && requested.includes(r.id)).map((r) => r.id);
-    return available.length ? available : ['no'];
-  });
-  const regionKey = regions.join(',');
-  const nearbyRadiusRef = useRef(50);
-  const regionsRef = useRef(regions);
-  regionsRef.current = regions;
+  const [initialBounds] = useState(() => startBounds(params));
   const [layers, setLayers] = useState<LayerState>(loadLayerPrefs);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  /** the per-region summaries behind `summary` – their per-country production feeds the country filter */
-  const [regionSummaries, setRegionSummaries] = useState<Summary[]>([]);
-  const [companies, setCompanies] = useState<CompaniesFile | null>(null);
+  /** summary.json of every region – small, loaded at start (region statistics, country filter) */
+  const [summaries, setSummaries] = useState<Record<string, Summary>>({});
+  /** companies.json per region – loaded when the Companies tab or a company is opened */
+  const [companyFiles, setCompanyFiles] = useState<Record<string, CompaniesFile> | null>(null);
+  const [companyScope, setCompanyScope] = useState<'world' | 'view'>('world');
   const [countryData, setCountryData] = useState<CountriesFile | null>(null);
   const [countryDataError, setCountryDataError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'nearby' ? 'nearby' : 'overview');
+  const deepLink = !!(params.get('id') || params.get('company') || params.get('country') || params.get('year') || params.get('tab'));
+  const [tab, setTab] = useState<Tab>(
+    params.get('company') ? 'companies' : params.get('country') ? 'countries' : params.get('year') ? 'history' : params.get('tab') === 'nearby' ? 'nearby' : 'explore',
+  );
   // ?tab=data is the old link to the Data tab – it now lives in Settings
   const [overlay, setOverlay] = useState<Overlay | null>(['data', 'settings'].includes(params.get('tab') ?? '') ? 'settings' : null);
-  const [layersOpenDesktop, setLayersOpenDesktop] = useState(() => window.innerWidth > 800);
+  const [layersOpenDesktop, setLayersOpenDesktop] = useState(false);
   const [companyId, setCompanyId] = useState<string | null>(params.get('company'));
   const [countryCode, setCountryCode] = useState<string | null>(params.get('country'));
-  const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('id'));
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get('id'));
   const [flyTo, setFlyTo] = useState<{ bbox: [number, number, number, number]; key: number; zoom?: number; instant?: boolean } | null>(null);
   const [historyData, setHistoryData] = useState<HistoryFile | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -122,17 +143,22 @@ export default function App() {
     follow: true,
   }));
   const [hover, setHover] = useState<{ name: string; sub: string; x: number; y: number } | null>(null);
-  const [panelOpenDesktop, setPanelOpenDesktop] = useState(true);
+  const [view, setView] = useState<ViewStats | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const mobile = useIsMobile();
-  const sheet = useSheet(mobile);
+  // the map comes first: the panel opens when there is something to show (a link, a click, a tab)
+  const [panelOpenDesktop, setPanelOpenDesktop] = useState(deepLink);
+  const sheet = useSheet(mobile, deepLink ? 'half' : 'peek');
   const { ensure: ensureSheet, limit: limitSheet } = sheet;
-  /** Desktop: open the sidebar. Phone: make sure at least half of the bottom sheet is showing. */
+  /** Desktop: open the side panel. Phone: make sure at least half of the bottom sheet is showing. */
   const setPanelOpen = useCallback((open: boolean) => {
     setPanelOpenDesktop(open);
     if (open) ensureSheet('half');
   }, [ensureSheet]);
-  const panelOpen = panelOpenDesktop;
-  /** Bumped when a data snapshot was rebuilt from the Data tab – everything derived from public/data reloads. */
+  const panelOpen = mobile || panelOpenDesktop;
+  const leftInset = mobile ? 0 : RAIL_W + (panelOpen ? PANEL_W + 12 : 0);
+  /** Bumped when a data snapshot was rebuilt from Settings – everything derived from public/data reloads. */
   const [dataVersion, setDataVersion] = useState(0);
   // supplementary layer sources from the manifest; the user can switch each one off (layers.sources)
   const [extraSources, setExtraSources] = useState<ExtraSource[]>([]);
@@ -140,113 +166,106 @@ export default function App() {
     loadExtraSources().then(setExtraSources).catch(() => setExtraSources([]));
   }, [dataVersion]);
   const activeExtras = useMemo(() => extraSources.filter((e) => layers.sources[e.id] !== false), [extraSources, layers.sources]);
-  // layer sources that cover a selected region – listed as switches in the Layers panel
-  // countries of the selected regions, largest producer first (national regions are one country each)
+  const disabledSources = useMemo(() => extraSources.filter((e) => layers.sources[e.id] === false).map((e) => e.id), [extraSources, layers.sources]);
+
+  // every country with production in the data, largest producer first (country filter in Layers)
   const countryOptions = useMemo<CountryOption[]>(() => {
     const oe = new Map<string, number>();
-    for (const s of regionSummaries) {
+    for (const s of Object.values(summaries)) {
       const per = s.perCountry && Object.keys(s.perCountry).length ? Object.entries(s.perCountry) : [[s.country, s.last12?.oe ?? 0] as [string, number]];
       for (const [code, v] of per) if (/^[A-Z]{2}$/.test(code)) oe.set(code, (oe.get(code) ?? 0) + (Number(v) || 0));
     }
     return [...oe].map(([code, v]) => ({ code, name: countryName(code), oe12: v })).sort((a, b) => b.oe12 - a.oe12 || a.name.localeCompare(b.name));
-  }, [regionSummaries]);
-  // forget countries that are no longer in the selected regions
-  useEffect(() => {
-    if (!countryOptions.length || !layers.countries.length) return;
-    const keep = layers.countries.filter((c) => countryOptions.some((o) => o.code === c));
-    if (keep.length !== layers.countries.length) setLayers((l) => ({ ...l, countries: keep }));
-  }, [countryOptions, layers.countries]);
+  }, [summaries]);
   const countryFilter = useMemo(() => {
     if (!layers.countries.length) return null;
-    const picked = countryOptions.filter((o) => layers.countries.includes(o.code));
-    return { names: picked.map((o) => o.name), oe12: picked.reduce((a, o) => a + o.oe12, 0), of: countryOptions.length };
+    return { names: layers.countries.map((c) => countryOptions.find((o) => o.code === c)?.name ?? countryName(c)) };
   }, [layers.countries, countryOptions]);
-  const regionExtras = useMemo(() => extraSources.filter((e) => regions.some((r) => e.regions.includes(r))), [extraSources, regions]);
-  const disabledSources = useMemo(() => extraSources.filter((e) => layers.sources[e.id] === false).map((e) => e.id), [extraSources, layers.sources]);
+
   // vector tiles + lookup files (scripts/build-tiles.mjs); the version is part of every URL
   const [tileIndex, setTileIndex] = useState<TileIndex | null>(null);
   const [tilesMissing, setTilesMissing] = useState(false);
   useEffect(() => {
     loadTileIndex().then((t) => { setTileIndex(t); setTilesMissing(!t); });
   }, [dataVersion]);
-  const regionPicker = useRef<HTMLDetailsElement>(null);
   const index = useRef(new Map<string, GeoJSON.Feature>());
-  const [, setIndexVersion] = useState(0);
+  const [indexVersion, setIndexVersion] = useState(0);
   const pendingFly = useRef<string | null>(selectedId);
-  /** props of the feature last clicked on the map – shown until the lookup with all properties is in */
+  /** props of the feature last clicked on the map / picked in search – shown until the lookup with all properties is in */
   const clicked = useRef<BaseProps | null>(null);
-  // The lookup (properties + bbox of every feature, no geometry) is only fetched when something needs
-  // it: search, a selected feature, a shared link, the companies tab. Wells have a file of their own.
-  const [lookupWanted, setLookupWanted] = useState(() => !!selectedId);
-  const [wellsWanted, setWellsWanted] = useState(() => !!selectedId?.includes('-wellbore-'));
-  /** Near me: a region was added around the user – re-centre once the new map has data (the map is re-created). */
-  const pendingCenter = useRef<[number, number] | null>(null);
 
-  /** Changing the selected coverage invalidates features and selections from the old map sources. */
-  const setRegionSelection = useCallback((ids: string[]) => {
-    const next = REGIONS.filter((r) => r.available && ids.includes(r.id)).map((r) => r.id);
-    if (!next.length || (next.length === regions.length && next.every((id, i) => id === regions[i]))) return;
-    index.current.clear();
-    setIndexVersion((v) => v + 1);
-    pendingFly.current = null;
-    setSelectedId(null);
-    setCompanyId(null);
-    setSummary(null);
-    setCompanies(null);
-    setRegionsState(next);
-  }, [regions]);
-
-  const toggleRegion = (id: string) => {
-    setRegionSelection(regions.includes(id) ? regions.filter((x) => x !== id) : [...regions, id]);
-  };
-  /** Group header checkbox: selects every region in the group, or clears the group if all are selected. */
-  const toggleGroup = (group: RegionGroup) => {
-    const ids = regionsInGroup(group).map((r) => r.id);
-    const all = ids.every((id) => regions.includes(id));
-    setRegionSelection(all ? regions.filter((id) => !ids.includes(id)) : [...new Set([...regions, ...ids])]);
-  };
-  const allRegions = ALL_REGION_IDS.every((id) => regions.includes(id));
-  /** "Whole world": every available region at once; unchecking falls back to the default region. */
-  const toggleWorld = () => setRegionSelection(allRegions ? ['no'] : ALL_REGION_IDS);
-  const regionLabel = (() => {
-    if (allRegions) return 'Whole world – all regions';
-    if (regions.length === 1) return regionById(regions[0]).name;
-    const groups = REGION_GROUPS.filter((g) => regionsInGroup(g).some((r) => regions.includes(r.id)));
-    const wholeGroups = groups.filter((g) => regionsInGroup(g).every((r) => regions.includes(r.id)));
-    if (groups.length === 1 && wholeGroups.length === 1) return `${groups[0]} (all)`;
-    return `${regions.length} regions · ${groups.join(', ')}`;
-  })();
-
-  // the picker stays open for multi-select; close it when clicking anywhere else
+  // --- lookups: full properties of the features of a region, fetched when one of them is opened --------
+  const loadedLookups = useRef(new Set<string>());
+  const ensureLookups = useCallback((regions: string[], wells = false) => {
+    if (!tileIndex) return;
+    const wanted = regions.flatMap((r) => [r, ...(wells ? [`${r}.wells`] : [])]).filter((k) => !loadedLookups.current.has(k) && k in tileIndex.lookupBytes);
+    if (!wanted.length) return;
+    for (const k of wanted) loadedLookups.current.add(k);
+    Promise.all(wanted.map((k) => loadLookup(tileIndex, k.replace(/\.wells$/, ''), k.endsWith('.wells')))).then((lists) => {
+      for (const list of lists) for (const rec of list) index.current.set(rec.p.id, lookupFeature(rec));
+      setIndexVersion((v) => v + 1);
+      if (pendingFly.current && index.current.has(pendingFly.current)) {
+        const f = index.current.get(pendingFly.current)!;
+        pendingFly.current = null;
+        // a shared link jumps straight there; later picks fly
+        setFlyTo({ bbox: bbox(f.geometry), key: Date.now(), instant: !viewRef.current });
+      }
+    });
+  }, [tileIndex]);
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const el = regionPicker.current;
-      if (el?.open && !el.contains(e.target as Node)) el.open = false;
-    };
-    document.addEventListener('pointerdown', onDown);
-    return () => document.removeEventListener('pointerdown', onDown);
-  }, []);
+    loadedLookups.current.clear();
+    index.current.clear();
+  }, [tileIndex]);
+  // the selected feature's region (OGIM / flaring ids: from the clicked props or the search index)
+  useEffect(() => {
+    if (!selectedId || !tileIndex) return;
+    const well = selectedId.includes('-wellbore-');
+    const direct = (clicked.current?.id === selectedId && typeof clicked.current.region === 'string' ? clicked.current.region : null) ?? regionOfId(selectedId);
+    if (direct) ensureLookups([direct], well);
+    else searchEntry(tileIndex, selectedId).then((e) => e && ensureLookups([e.region]));
+  }, [selectedId, tileIndex, ensureLookups]);
+
+  // --- global search index --------------------------------------------------------------------------
+  const [searchEntries, setSearchEntries] = useState<SearchEntry[]>([]);
+  const [searchMoreLoading, setSearchMoreLoading] = useState(false);
+  const searchRequested = useRef<TileIndex | null>(null);
+  const ensureSearch = useCallback(() => {
+    if (!tileIndex || searchRequested.current === tileIndex) return;
+    searchRequested.current = tileIndex;
+    setSearchMoreLoading(true);
+    loadSearchMain(tileIndex).then((main) => {
+      setSearchEntries(main);
+      return loadSearchMore(tileIndex).then((more) => setSearchEntries([...main, ...more]));
+    }).finally(() => setSearchMoreLoading(false));
+  }, [tileIndex]);
+  const wells = useMemo(
+    () => (layers.visible.wellbores ? [...index.current.values()].map((f) => f.properties as BaseProps).filter((p) => p.kind === 'wellbore') : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [indexVersion, layers.visible.wellbores],
+  );
 
   useEffect(() => {
     let active = true;
-    Promise.all(regions.map((id) => loadSummary(id)))
-      .then((files) => { if (active) setRegionSummaries(files); return files; })
-      .then((files) => { if (active) setSummary(mergeSummaries(files, ALL_REGION_IDS.every((id) => regions.includes(id)) ? 'Whole world' : undefined)); })
-      .catch((error) => { console.error('Unable to load regional summaries', error); if (active) setSummary(null); });
+    Promise.all(ALL_REGION_IDS.map((id) => loadSummary(id).then((s) => [id, s] as const).catch(() => null)))
+      .then((list) => { if (active) setSummaries(Object.fromEntries(list.filter((x): x is readonly [string, Summary] => !!x))); });
     return () => { active = false; };
-  }, [regionKey, dataVersion]);
+  }, [dataVersion]);
 
   // company files (equity per field) are only needed for the Companies tab
-  const companiesWanted = tab === 'companies';
+  const companiesWanted = tab === 'companies' || !!companyId;
   useEffect(() => {
     if (!companiesWanted) return;
     let active = true;
-    Promise.all(regions.map((id) => loadCompanies(id)))
-      .then((files) => { if (active) setCompanies(mergeCompanies(files)); })
-      .catch((error) => { console.error('Unable to load regional companies', error); if (active) setCompanies(null); });
+    Promise.all(ALL_REGION_IDS.map((id) => loadCompanies(id).then((c) => [id, c] as const).catch(() => null)))
+      .then((list) => { if (active) setCompanyFiles(Object.fromEntries(list.filter((x): x is readonly [string, CompaniesFile] => !!x))); });
     return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regionKey, dataVersion, companiesWanted]);
+  }, [dataVersion, companiesWanted]);
+  const viewRegionKey = view?.regions.map((r) => r.id).sort().join(',') ?? '';
+  const allCompanies = useMemo(() => (companyFiles ? mergeCompanies(Object.values(companyFiles)) : null), [companyFiles]);
+  const companies = useMemo(() => {
+    if (!companyFiles || companyScope === 'world' || !viewRegionKey) return allCompanies;
+    return mergeCompanies(viewRegionKey.split(',').map((r) => companyFiles[r]).filter(Boolean));
+  }, [companyFiles, allCompanies, companyScope, viewRegionKey]);
 
   useEffect(() => {
     loadCountries()
@@ -272,12 +291,10 @@ export default function App() {
     }
   }, [layers]);
 
-  // Keep the selected coverage and view in the URL so a view can be shared.
+  // Keep the view in the URL so it can be shared (the camera is in #map=).
   useEffect(() => {
     const u = new URL(location.href);
-    if (allRegions) u.searchParams.set('region', 'all');
-    else if (regions.length !== 1 || regions[0] !== 'no') u.searchParams.set('region', regions.join(','));
-    else u.searchParams.delete('region');
+    u.searchParams.delete('region');
     if (selectedId) u.searchParams.set('id', selectedId);
     else u.searchParams.delete('id');
     if (companyId && tab === 'companies') u.searchParams.set('company', companyId);
@@ -290,7 +307,7 @@ export default function App() {
     else if (tab === 'nearby') u.searchParams.set('tab', tab);
     else u.searchParams.delete('tab');
     history.replaceState(null, '', u);
-  }, [regionKey, selectedId, companyId, countryCode, tab, hist.year, overlay]);
+  }, [selectedId, companyId, countryCode, tab, hist.year, overlay]);
 
   // --- History timeline -------------------------------------------------------
   const historyOn = tab === 'history';
@@ -367,97 +384,60 @@ export default function App() {
     setTab(next);
     setOverlay(null);
     setSelectedId(null);
-    ensureSheet('half');
+    setPanelOpen(true);
     if (next !== 'companies') setCompanyId(null);
     if (next !== 'history') setHist((h) => (h.playing ? { ...h, playing: false } : h));
     if (next === 'history' && historyData) setFlyTo({ bbox: WORLD_BBOX, key: Date.now() });
   };
-
-  useEffect(() => {
-    if (tab === 'companies' || selectedId) setLookupWanted(true);
-    if (selectedId?.includes('-wellbore-')) setWellsWanted(true);
-  }, [tab, selectedId]);
-  useEffect(() => {
-    if (!tileIndex || !lookupWanted) return;
-    let stale = false;
-    const parts = regions.flatMap((r) => [loadLookup(tileIndex, r), ...(wellsWanted ? [loadLookup(tileIndex, r, true)] : [])]);
-    Promise.all(parts).then((lists) => {
-      if (stale) return;
-      for (const list of lists) for (const rec of list) index.current.set(rec.p.id, lookupFeature(rec));
-      setIndexVersion((v) => v + 1);
-      if (pendingFly.current && index.current.has(pendingFly.current)) {
-        const f = index.current.get(pendingFly.current)!;
-        pendingFly.current = null;
-        setFlyTo({ bbox: bbox(f.geometry), key: Date.now(), instant: true });
-      }
-    });
-    return () => { stale = true; };
-  }, [tileIndex, lookupWanted, wellsWanted, regionKey]);
-  // Near me added regions around the user: centre on the search circle once the new map is up
-  useEffect(() => {
-    if (!pendingCenter.current) return;
-    const [lon, lat] = pendingCenter.current;
-    pendingCenter.current = null;
-    setFlyTo({ bbox: circleBbox(lon, lat, nearbyRadiusRef.current), key: Date.now() });
-  }, [regionKey]);
+  /** Rail button: opens that tab, or closes the panel when it is already showing it. */
+  const railTab = (next: Tab) => {
+    if (panelOpenDesktop && tab === next && !selectedId && !overlay) {
+      setPanelOpenDesktop(false);
+      return;
+    }
+    if (next === 'nearby') {
+      onLocate();
+      return;
+    }
+    openTab(next);
+  };
 
   const select = useCallback((p: BaseProps | null) => {
     clicked.current = p;
     setSelectedId(p?.id ?? null);
     if (p) setPanelOpen(true);
-  }, []);
+  }, [setPanelOpen]);
 
-  const pick = useCallback((id: string) => {
+  /** Open a feature and fly to it – at once when its bbox is known, else as soon as its region's lookup is in. */
+  const pick = useCallback((id: string, entry?: SearchEntry) => {
     const f = index.current.get(id);
+    if (!f && entry) clicked.current = { id, name: entry.name, kind: entry.kind as BaseProps['kind'], region: entry.region, country: entry.country };
     setSelectedId(id);
     setPanelOpen(true);
-    if (f) limitSheet('half');
-    if (f) setFlyTo({ bbox: bbox(f.geometry), key: Date.now() });
+    limitSheet('half');
+    const box = f ? bbox(f.geometry) : entry?.bbox;
+    // a point (a field's bubble, a platform): close enough to see it among its neighbours
+    if (box) setFlyTo({ bbox: box, key: Date.now(), zoom: box[0] === box[2] && box[1] === box[3] ? (f ? 11 : 8) : undefined });
+    else pendingFly.current = id;
   }, [setPanelOpen, limitSheet]);
 
-  /** Open a field from a story card – switching on its region first when it is not loaded. */
-  const showField = useCallback(
-    (id: string) => {
-      if (index.current.has(id)) {
-        pick(id);
-        return;
-      }
-      const region = id.split('-')[0];
-      if (!regions.includes(region)) setRegionSelection([...regions, region]);
-      pendingFly.current = id;
-      setSelectedId(id);
-      setPanelOpen(true);
-    },
-    [regions, setRegionSelection, pick],
-  );
-
-  const rankById = new Map((companies?.companies ?? []).map((c, i) => [c.id, i] as const));
-  const company = companyId && tab === 'companies' ? companies?.companies.find((c) => c.id === companyId) ?? null : null;
+  const rankById = new Map((allCompanies?.companies ?? []).map((c, i) => [c.id, i] as const));
+  const company = companyId && tab === 'companies' ? allCompanies?.companies.find((c) => c.id === companyId) ?? null : null;
   const companyShares = company ? Object.fromEntries(company.fields.map((f) => [f.id, f.share])) : null;
 
   const pickCompany = useCallback(
-    (id: string) => {
+    (id: string, entry?: SearchEntry) => {
       setTab('companies');
       setCompanyId(id);
       setSelectedId(null);
       setOverlay(null);
       setPanelOpen(true);
-      const c = companies?.companies.find((x) => x.id === id);
-      if (c) {
-        let b: [number, number, number, number] | null = null;
-        for (const f of c.fields) {
-          const g = index.current.get(f.id)?.geometry;
-          if (!g) continue;
-          const bb = bbox(g);
-          b = b ? [Math.min(b[0], bb[0]), Math.min(b[1], bb[1]), Math.max(b[2], bb[2]), Math.max(b[3], bb[3])] : bb;
-        }
-        if (b) {
-          limitSheet('half');
-          setFlyTo({ bbox: b, key: Date.now() });
-        }
-      }
+      limitSheet('half');
+      const fly = (e?: SearchEntry) => { if (e) setFlyTo({ bbox: e.bbox, key: Date.now() }); };
+      if (entry) fly(entry);
+      else if (tileIndex) searchEntry(tileIndex, id).then(fly);
     },
-    [companies, setPanelOpen, limitSheet],
+    [setPanelOpen, limitSheet, tileIndex],
   );
 
   // --- Near me ------------------------------------------------------------------
@@ -485,7 +465,6 @@ export default function App() {
   const [nearbyRadius, setNearbyRadiusState] = useState(() => {
     try { return Number(localStorage.getItem('ogm.nearbyRadius')) || 50; } catch { return 50; }
   });
-  nearbyRadiusRef.current = nearbyRadius;
   /** Centre on the user with the whole search circle in view. */
   const centerOnMe = useCallback((km = nearbyRadius) => {
     const loc = geo.location;
@@ -515,21 +494,10 @@ export default function App() {
     } else startLocating();
   }, [geo.status, centerOnMe, startLocating, setPanelOpen]);
   useEffect(() => {
-    const loc = geo.location;
-    if (!loc || !centerOnFix.current) return;
+    if (!geo.location || !centerOnFix.current) return;
     centerOnFix.current = false;
     setLayers((l) => (l.mode === 'world' ? { ...l, mode: 'regions' } : l));
     centerOnMe();
-    // make sure the infrastructure around the user is on the map: add the regions the nearest features come from
-    // (region bounding boxes overlap – Texas is inside the Mexico box – so the data decides, not the bbox)
-    findNearby(loc, 50, 20)
-      .then(({ items }) => {
-        const missing = [...new Set(items.map((i) => i.region))].filter((id) => !regionsRef.current.includes(id));
-        if (!missing.length) return;
-        pendingCenter.current = [loc.lon, loc.lat];
-        setRegionSelection([...regionsRef.current, ...missing]);
-      })
-      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo.location]);
   const pickNearby = useCallback(
@@ -538,17 +506,10 @@ export default function App() {
         item.kind === 'facility' ? (item.props.category === 'subsea' ? 'subsea' : 'facilities')
           : item.kind === 'field' ? 'fields' : item.kind === 'discovery' ? 'discoveries' : 'pipelines';
       setLayers((l) => (l.visible[need] && l.mode !== 'world' ? l : { ...l, mode: l.mode === 'world' ? 'regions' : l.mode, visible: { ...l.visible, [need]: true } }));
-      if (regions.includes(item.region) && index.current.has(item.id)) {
-        pick(item.id);
-        return;
-      }
-      if (!regions.includes(item.region)) setRegionSelection([...regions, item.region]);
-      clicked.current = item.props; // shown at once; the lookup with all properties follows
-      pendingFly.current = item.id;
-      setSelectedId(item.id);
-      setPanelOpen(true);
+      clicked.current = { ...item.props, region: item.region }; // shown at once; the lookup with all properties follows
+      pick(item.id);
     },
-    [regions, setRegionSelection, pick, setPanelOpen],
+    [pick],
   );
 
   const selected = selectedId
@@ -569,9 +530,12 @@ export default function App() {
     [],
   );
   const showWorld = useCallback(() => setFlyTo({ bbox: WORLD_BBOX, key: Date.now() }), []);
-  /** Country picked on the map or in the Countries list: open its detail and make sure the choropleth is on. */
+  /**
+   * Country picked on the map, in the Countries list or in search: open its detail and fly there. From the
+   * map and the list the choropleth is switched on; from search the map stays as it is.
+   */
   const pickCountry = useCallback(
-    (code: string | null, fly = false) => {
+    (code: string | null, fly = false, showChoropleth = true) => {
       setTab('countries');
       setCountryCode(code);
       setSelectedId(null);
@@ -579,7 +543,7 @@ export default function App() {
       setOverlay(null);
       setPanelOpen(true);
       if (!code) return;
-      setLayers((l) => (l.world.countries && l.mode !== 'regions' ? l : { ...l, mode: l.mode === 'regions' ? 'world' : l.mode, world: { ...l.world, countries: true } }));
+      if (showChoropleth) setLayers((l) => (l.world.countries && l.mode !== 'regions' ? l : { ...l, mode: l.mode === 'regions' ? 'world' : l.mode, world: { ...l.world, countries: true } }));
       if (!fly) return;
       limitSheet('half');
       loadCountryOutlines()
@@ -589,15 +553,32 @@ export default function App() {
           const b = bbox(f.geometry);
           // far-flung territories (France, USA, Russia across the antimeridian) make the outline bbox useless
           const wide = b[2] - b[0] > 100;
-          setFlyTo({ bbox: wide ? [f.properties.lx, f.properties.ly, f.properties.lx, f.properties.ly] : b, key: Date.now() });
+          setFlyTo({ bbox: wide ? [f.properties.lx, f.properties.ly, f.properties.lx, f.properties.ly] : b, key: Date.now(), zoom: wide ? 3.5 : undefined });
         })
         .catch(() => undefined);
     },
     [setPanelOpen, limitSheet],
   );
-  const selectedRegion = selectedId
-    ? regions.find((id) => selectedId.startsWith(`${id}-`)) ?? regions[0]
-    : regions[0];
+  const flyRegion = useCallback((id: string) => {
+    limitSheet('half');
+    setFlyTo({ bbox: regionById(id).bbox, key: Date.now() });
+  }, [limitSheet]);
+
+  const onSearchPick = useCallback((p: SearchPick) => {
+    if (p.type === 'feature') pick(p.entry.id, p.entry);
+    else if (p.type === 'well') pick(p.id);
+    else if (p.type === 'company') pickCompany(p.entry.id, p.entry);
+    else if (p.type === 'country') pickCountry(p.code, true, false);
+    else if (p.type === 'region') {
+      setTab('explore');
+      setSelectedId(null);
+      setOverlay(null);
+      setPanelOpen(true);
+      flyRegion(p.id);
+    }
+  }, [pick, pickCompany, pickCountry, flyRegion, setPanelOpen]);
+
+  const selectedRegion = selected && typeof selected.region === 'string' ? selected.region : (selectedId && regionOfId(selectedId)) || 'no';
 
   // If the user picks a feature on a layer that is hidden (e.g. a subsea template from a field's list),
   // make sure that layer is turned on.
@@ -609,10 +590,11 @@ export default function App() {
         : selected.kind === 'field' ? 'fields'
           : selected.kind === 'discovery' ? 'discoveries'
             : selected.kind === 'pipeline' ? 'pipelines'
-              : selected.kind === 'wellbore' ? 'wellbores' : 'licences';
+              : selected.kind === 'wellbore' ? 'wellbores'
+                : selected.kind === 'flare' ? 'flaring' : 'licences';
     const inactiveHidden = selected.kind === 'facility' && selected.active === false && !layers.showInactive;
-    if (!layers.visible[need] || inactiveHidden) {
-      setLayers((l) => ({ ...l, showInactive: l.showInactive || inactiveHidden, visible: { ...l.visible, [need]: true } }));
+    if (!layers.visible[need] || inactiveHidden || layers.mode === 'world') {
+      setLayers((l) => ({ ...l, mode: l.mode === 'world' ? 'regions' : l.mode, showInactive: l.showInactive || inactiveHidden, visible: { ...l.visible, [need]: true } }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
@@ -633,7 +615,7 @@ export default function App() {
     sheet.setSnap('half');
   };
   const toggleSettings = () => {
-    if (overlay === 'settings' && !selected) {
+    if (overlay === 'settings' && !selected && panelOpen) {
       setOverlay(null);
       return;
     }
@@ -643,66 +625,18 @@ export default function App() {
     ensureSheet('full');
   };
   const overlayShown = !selected && overlay;
-  /** Open the region picker from elsewhere (the Overview title). */
-  const openRegionPicker = () => {
-    ensureSheet('full');
-    setPanelOpen(true);
-    // after the pointerdown that would close it
-    window.setTimeout(() => { if (regionPicker.current) regionPicker.current.open = true; }, 0);
-  };
-  const regionPickerEl = (
-    <details ref={regionPicker} className="region-picker" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) ensureSheet('full'); }}>
-      <summary aria-label={`Regions: ${regionLabel}`} title={mobile ? regionLabel : undefined}>
-        {mobile ? (
-          <>
-            {svg(<><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></>)}
-            {regions.length > 1 && <span className="region-count">{allRegions ? 'All' : regions.length}</span>}
-          </>
-        ) : regionLabel}
-      </summary>
-      <div className="region-options">
-        <label className="region-group-head region-world">
-          <input type="checkbox" checked={allRegions} onChange={toggleWorld} />
-          <span>🌍 Whole world</span>
-          <span className="muted small">{regions.length}/{ALL_REGION_IDS.length}</span>
-        </label>
-        {REGION_GROUPS.map((group) => {
-          const members = regionsInGroup(group);
-          if (!members.length) return null;
-          const on = members.filter((r) => regions.includes(r.id)).length;
-          return (
-            <div key={group} className="region-group">
-              <label className="region-group-head">
-                <input
-                  type="checkbox"
-                  checked={on === members.length}
-                  ref={(el) => { if (el) el.indeterminate = on > 0 && on < members.length; }}
-                  onChange={() => toggleGroup(group)}
-                />
-                <span>{group}</span>
-                {members.length > 1 && <span className="muted small">{on}/{members.length}</span>}
-              </label>
-              {members.length > 1 && members.map((r) => (
-                <label key={r.id} className="region-sub">
-                  <input type="checkbox" checked={regions.includes(r.id)} onChange={() => toggleRegion(r.id)} />
-                  <span>{r.name}</span>
-                </label>
-              ))}
-            </div>
-          );
-        })}
-      </div>
-    </details>
-  );
+  const panelTitle = selected ? null : overlay === 'settings' ? 'Settings' : overlay === 'layers' ? 'Layers' : TAB_LABELS[tab];
 
   return (
     <div
       ref={sheet.rootRef}
-      className={`app theme-${layers.basemap}${historyOn ? ' has-timeline' : ''}${mobile ? ` is-mobile sheet-${sheet.snap}` : ''}`}
-      style={mobile ? ({ '--sheet-h': `${sheet.height}px` } as React.CSSProperties) : undefined}
+      className={`app theme-${layers.basemap}${historyOn ? ' has-timeline' : ''}${mobile ? ` is-mobile sheet-${sheet.snap}` : ''}${!mobile && panelOpen ? ' panel-open' : ''}${!mobile && layersOpenDesktop ? ' layers-open' : ''}`}
+      style={(mobile ? { '--sheet-h': `${sheet.height}px` } : { '--map-left': `${leftInset}px` }) as unknown as React.CSSProperties}
     >
       <MapView
-        regions={regions}
+        initialBounds={initialBounds}
+        leftInset={leftInset}
+        onView={setView}
         extras={activeExtras}
         disabledSources={disabledSources}
         tilesUrl={{ atlas: tileIndex ? tilesUrl(tileIndex) : null, wells: tileIndex ? tilesUrl(tileIndex, 'wells') : null }}
@@ -732,52 +666,97 @@ export default function App() {
         </div>
       )}
 
-      <aside className={`sidebar ${mobile || panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}${overlayShown ? ' has-overlay' : ''}`}>
-        {mobile && (
-          <div className="sheet-handle" {...sheet.handleProps} role="button" aria-label="Resize panel" title="Drag or tap to resize">
-            <span />
-          </div>
-        )}
-        <header className="brand">
-          <div className="logo" aria-hidden>
+      {!mobile && (
+        <nav className="rail" aria-label="Main">
+          <button className="rail-logo" onClick={() => railTab('explore')} title="Crude Atlas – the world's oil & gas, on one map" aria-label="Crude Atlas">
             <Logo size={30} />
-          </div>
-          <div>
-            <h1>Crude Atlas</h1>
-            <div className="muted small">The world's oil &amp; gas, on one map</div>
-          </div>
-          <button className="collapse" onClick={() => setPanelOpen(!panelOpen)} aria-label="Toggle panel">
-            {panelOpen ? '‹' : '›'}
           </button>
-        </header>
-        <div className="toolbar">
-          <div className="search-row">
-            <Search
-              index={index.current}
-              hiddenSources={disabledSources}
-              countries={layers.countries}
-              onPick={pick}
-              onFocus={() => {
-                setLookupWanted(true);
-                if (layers.visible.wellbores) setWellsWanted(true);
-                if (mobile) ensureSheet('full');
-              }}
-            />
-            {mobile && regionPickerEl}
-            <button className={`icon-btn settings-btn${overlay === 'settings' && !selected ? ' on' : ''}`} onClick={toggleSettings} aria-label="Settings and data sources" title="Settings and data sources">
-              <GearIcon />
-            </button>
-          </div>
-          {!mobile && regionPickerEl}
-          <div className="tabs" role="tablist">
-            {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
-              <button key={t} role="tab" aria-selected={tab === t && !overlayShown} className={tab === t && !overlayShown ? 'on' : ''} onClick={() => openTab(t)} title={TAB_HINTS[t]}>
+          {TABS.map((t) => {
+            const on = panelOpen && tab === t && !overlayShown && !selected;
+            return (
+              <button key={t} className={`rail-btn${on ? ' on' : ''}${tab === t && panelOpen ? ' current' : ''}`} onClick={() => railTab(t)} title={TAB_HINTS[t]} aria-pressed={on}>
                 {TAB_ICONS[t]}
                 <span>{TAB_LABELS[t]}</span>
               </button>
-            ))}
+            );
+          })}
+          <button className={`rail-btn rail-bottom${overlay === 'settings' && panelOpen && !selected ? ' on' : ''}`} onClick={toggleSettings} title="Settings and data sources">
+            <GearIcon />
+            <span>Settings</span>
+          </button>
+        </nav>
+      )}
+
+      <div className="topbar">
+        <Search
+          entries={searchEntries}
+          loadingMore={searchMoreLoading}
+          wells={wells}
+          countries={countryData?.countries ?? []}
+          hiddenSources={disabledSources}
+          countryFilter={layers.countries}
+          onPick={onSearchPick}
+          placeholder={mobile ? 'Fields, companies, countries…' : undefined}
+          onFocus={() => {
+            ensureSearch();
+            if (layers.visible.wellbores) ensureLookups(ALL_REGION_IDS.filter((r) => tileIndex && `${r}.wells` in tileIndex.lookupBytes), true);
+          }}
+          leading={mobile ? (
+            <button className="search-lead" onClick={toggleSettings} aria-label="Menu: settings and data sources" title="Settings and data sources">
+              <MenuIcon />
+            </button>
+          ) : null}
+        />
+        {!historyOn && layers.mode !== 'world' && (
+          <QuickFilters state={layers} onChange={(patch) => setLayers((l) => ({ ...l, ...patch }))} />
+        )}
+        {company && (
+          <div className="focus-chip">
+            Showing fields of <b>{company.short}</b>
+            <button onClick={() => setCompanyId(null)} aria-label="Clear company focus">✕</button>
           </div>
-        </div>
+        )}
+        {!company && historyOn && (
+          <div className="focus-chip">
+            <b>History · {hist.year}</b>{' '}
+            <span className="chip-more">{hist.year < timelineTo ? '· only infrastructure dated to this year or earlier is shown' : '· present day'}</span>
+            <button onClick={() => openTab('explore')} aria-label="Back to today" title="Back to today">✕</button>
+          </div>
+        )}
+        {!company && !historyOn && layers.mode !== 'regions' && (
+          <div className="focus-chip">
+            <b>World energy</b>{' '}
+            <span className="chip-more">{layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}</span>
+            <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
+          </div>
+        )}
+      </div>
+
+      <aside className={`sidebar ${panelOpen ? 'open' : 'closed'}${selected ? ' has-detail' : ''}${overlayShown ? ' has-overlay' : ''}`} aria-hidden={!panelOpen}>
+        {mobile ? (
+          <>
+            <div className="sheet-handle" {...sheet.handleProps} role="button" aria-label="Resize panel" title="Drag or tap to resize">
+              <span />
+            </div>
+            <div className="toolbar">
+              <div className="tabs" role="tablist">
+                {TABS.map((t) => (
+                  <button key={t} role="tab" aria-selected={tab === t && !overlayShown} className={tab === t && !overlayShown ? 'on' : ''} onClick={() => (t === 'nearby' ? onLocate() : openTab(t))} title={TAB_HINTS[t]}>
+                    {TAB_ICONS[t]}
+                    <span>{TAB_LABELS[t]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        ) : (
+          panelTitle && (
+            <div className="panel-head">
+              <span className="panel-title">{panelTitle}</span>
+              <button className="panel-close" onClick={() => setPanelOpenDesktop(false)} aria-label="Close panel" title="Close panel">✕</button>
+            </div>
+          )
+        )}
         <div className="panel-scroll" ref={sheet.scrollRef}>
           {selected ? (
             <FeatureDetail props={selected} region={selectedRegion} index={index.current} onPick={pick} onPickCompany={pickCompany} onClose={() => setSelectedId(null)} backLabel={overlay === 'layers' && mobile ? 'Layers' : overlay === 'settings' ? 'Settings' : TAB_LABELS[tab]} />
@@ -795,10 +774,10 @@ export default function App() {
                 <h2>Layers</h2>
                 <button className="btn small" onClick={() => setOverlay(null)}>Done</button>
               </div>
-              <LayersPanel state={layers} onChange={setLayers} extras={regionExtras} countryOptions={countryOptions} />
+              <LayersPanel state={layers} onChange={setLayers} extras={extraSources} countryOptions={countryOptions} />
             </div>
           ) : tab === 'history' ? (
-            <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={showField} />
+            <History data={historyData} error={historyError} state={hist} event={activeEvent} onChange={patchHist} onPickEvent={pickEvent} onShowField={(id) => pick(id)} />
           ) : tab === 'nearby' ? (
             <Nearby
               status={geo.status}
@@ -831,22 +810,30 @@ export default function App() {
             company ? (
               <CompanyDetail company={company} rank={rankById.get(company.id) ?? 99} onBack={() => setCompanyId(null)} onPickField={pick} />
             ) : (
-              <CompanyList data={companies} onPick={pickCompany} />
+              <CompanyList
+                data={companies}
+                onPick={(id) => pickCompany(id)}
+                scope={companyScope}
+                onScope={setCompanyScope}
+                scopeLabel={view && view.regions.length && view.zoom >= 2.5 ? (view.regions.length === 1 ? regionById(view.regions[0].id).name : `${view.regions.length} regions in view`) : null}
+              />
             )
           ) : (
-            <Overview
-              summary={summary}
+            <Explore
+              view={view}
+              summaries={summaries}
+              onPick={pick}
+              onPickField={(f) => pick(f.id, { id: f.id, name: f.name, kind: 'field', region: f.region, bbox: [f.lon, f.lat, f.lon, f.lat], country: f.country ?? '', sub: '', weight: f.oe12, key: '' })}
+              onFlyRegion={flyRegion}
+              nearMe={mobile && !nearPromptDismissed && geo.status === 'off' ? { onStart: () => { dismissNearPrompt(); onLocate(); }, onDismiss: dismissNearPrompt } : null}
               countryFilter={countryFilter}
               onClearCountries={() => setLayers((l) => ({ ...l, countries: [] }))}
-              onPick={pick}
-              onChangeRegion={openRegionPicker}
-              nearMe={mobile && !nearPromptDismissed && geo.status === 'off' ? { onStart: () => { dismissNearPrompt(); onLocate(); }, onDismiss: dismissNearPrompt } : null}
             />
           )}
         </div>
       </aside>
 
-      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} extras={regionExtras} countryOptions={countryOptions} />
+      <LayerControl state={layers} onChange={setLayers} open={layersOpen} onToggle={toggleLayers} inline={mobile} extras={extraSources} countryOptions={countryOptions} />
 
       {historyOn && (
         <TimelineBar
@@ -856,33 +843,8 @@ export default function App() {
           activeEventId={activeEvent?.id ?? null}
           onChange={patchHist}
           onPickEvent={pickEvent}
-          onClose={() => openTab('overview')}
+          onClose={() => openTab('explore')}
         />
-      )}
-
-      {!historyOn && layers.mode !== 'world' && (
-        <QuickFilters state={layers} onChange={(patch) => setLayers((l) => ({ ...l, ...patch }))} />
-      )}
-
-      {company && (
-        <div className="focus-chip">
-          Showing fields of <b>{company.short}</b>
-          <button onClick={() => setCompanyId(null)} aria-label="Clear company focus">✕</button>
-        </div>
-      )}
-      {!company && historyOn && (
-        <div className="focus-chip">
-          <b>History · {hist.year}</b>{' '}
-          <span className="chip-more">{hist.year < timelineTo ? '· only infrastructure dated to this year or earlier is shown' : '· present day'}</span>
-          <button onClick={() => openTab('overview')} aria-label="Back to today" title="Back to today">✕</button>
-        </div>
-      )}
-      {!company && !historyOn && layers.mode !== 'regions' && (
-        <div className="focus-chip">
-          <b>World energy</b>{' '}
-          <span className="chip-more">{layers.mode === 'world' ? '· infrastructure hidden' : '· on top of infrastructure'}</span>
-          <button onClick={() => setMode('regions')} aria-label="Back to infrastructure only" title="Back to infrastructure only">✕</button>
-        </div>
       )}
 
       {proximity.alert && (
@@ -935,51 +897,6 @@ function bbox(g: GeoJSON.Geometry): [number, number, number, number] {
   if (g.type === 'GeometryCollection') g.geometries.forEach((x) => walk('coordinates' in x ? x.coordinates : []));
   else walk(g.coordinates);
   return [w, s, e, n];
-}
-
-function mergeSummaries(files: Summary[], name?: string): Summary {
-  if (files.length === 1) return files[0];
-  const counts: Record<string, number> = {};
-  const last12 = { oil: 0, gas: 0, ngl: 0, cond: 0, oe: 0 };
-  const years = new Map<number, Summary['yearly'][number]>();
-  for (const file of files) {
-    for (const [key, count] of Object.entries(file.counts)) counts[key] = (counts[key] ?? 0) + count;
-    for (const key of Object.keys(last12) as (keyof typeof last12)[]) last12[key] += file.last12[key] ?? 0;
-    for (const row of file.yearly) {
-      const previous = years.get(row.y);
-      years.set(row.y, {
-        y: row.y,
-        oil: (previous?.oil ?? 0) + row.oil,
-        gas: (previous?.gas ?? 0) + row.gas,
-        ngl: (previous?.ngl ?? 0) + row.ngl,
-        cond: (previous?.cond ?? 0) + row.cond,
-        oe: (previous?.oe ?? 0) + row.oe,
-        partial: Boolean(previous?.partial || row.partial),
-        months: Math.max(previous?.months ?? 0, row.months),
-      });
-    }
-  }
-  const latest = [...files].sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt))[0];
-  // the GEM regions all carry the same caveat with different numbers – say it once
-  const gemNote = /^Field production is Global Energy Monitor/;
-  const notes = [...new Set(files.map((file) => file.note).filter((n): n is string => !!n && !gemNote.test(n)))];
-  if (files.some((file) => gemNote.test(file.note ?? ''))) {
-    notes.push('In the Global Energy Monitor regions, field production is GEM\'s latest annual estimate per field (reference years vary), not reported monthly data, and covers only the units GEM has estimates for; platforms there are satellite detections without names or operators.');
-  }
-  return {
-    ...latest,
-    country: files.map((file) => file.country).join(','),
-    name: name ?? files.map((file) => file.name).join(' + '),
-    source: [...new Set(files.map((file) => file.source))].join('; '),
-    licence: [...new Set(files.map((file) => file.licence))].join('; '),
-    fetchedAt: latest.fetchedAt,
-    productionCutoff: [...new Set(files.map((file) => file.productionCutoff))].join(' / '),
-    note: notes.join(' '),
-    counts,
-    last12,
-    yearly: [...years.values()].sort((a, b) => a.y - b.y),
-    topFields: files.flatMap((file) => file.topFields).sort((a, b) => b.oe12 - a.oe12).slice(0, 15),
-  };
 }
 
 function mergeCompanies(files: CompaniesFile[]): CompaniesFile {

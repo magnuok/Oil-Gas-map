@@ -3,20 +3,15 @@ import { fmt, msm3ToKboed } from '../lib/format';
 import type { Summary } from '../types';
 import ProductionChart from './ProductionChart';
 
-/** Region overview – shown when nothing is selected. */
+/** Statistics of one data region (summary.json): production, history, largest fields. Opened from Explore. */
 interface Props {
   summary: Summary | null;
   onPick: (id: string) => void;
-  /** opens the region picker */
-  onChangeRegion?: () => void;
-  /** phones: invite the user to try "Near me" (until they use it or say no) */
-  nearMe?: { onStart: () => void; onDismiss: () => void } | null;
-  /** the map is limited to some countries (Layers → Filters → Countries) */
-  countryFilter?: { names: string[]; oe12: number; of: number } | null;
-  onClearCountries?: () => void;
+  onBack?: () => void;
+  onShowOnMap?: () => void;
 }
 
-export default function Overview({ summary, onPick, onChangeRegion, nearMe, countryFilter, onClearCountries }: Props) {
+export default function Overview({ summary, onPick, onBack, onShowOnMap }: Props) {
   if (!summary) return <div className="panel-body muted">Loading…</div>;
   const l = summary.last12;
   const kboed = msm3ToKboed(l.oe, 365);
@@ -25,39 +20,12 @@ export default function Overview({ summary, onPick, onChangeRegion, nearMe, coun
 
   return (
     <div className="panel-body">
-      {nearMe && (
-        <div className="near-prompt">
-          <div className="near-prompt-text">
-            <b>What's around you?</b>
-            <div className="small muted">See the nearest fields, platforms and pipelines – with distance and direction.</div>
-          </div>
-          <div className="near-prompt-actions">
-            <button className="btn primary" onClick={nearMe.onStart}>Show near me</button>
-            <button className="btn" onClick={nearMe.onDismiss}>Not now</button>
-          </div>
-        </div>
-      )}
-      {countryFilter && (
-        <div className="country-banner">
-          <div>
-            <b>{countryFilter.names.length <= 3 ? countryFilter.names.join(', ') : `${countryFilter.names.length} of ${countryFilter.of} countries`}</b>
-            <span className="muted small"> · {fmt(msm3ToKboed(countryFilter.oe12, 365), 0)} kboe/d last 12 months</span>
-          </div>
-          <div className="small muted">The map shows only these countries; the figures below are for the whole region.</div>
-          {onClearCountries && <button className="link-btn small" onClick={onClearCountries}>Show all countries</button>}
-        </div>
-      )}
-      <div className="kicker">Region</div>
-      {onChangeRegion ? (
-        <button className="region-title" onClick={onChangeRegion} title="Change region">
-          <h2>{summary.name}</h2>
-          <span className="region-change">Change ▾</span>
-        </button>
-      ) : (
-        <h2>{summary.name}</h2>
-      )}
+      {onBack && <button className="back" onClick={onBack}>← In view</button>}
+      <div className="kicker">Data region</div>
+      <h2>{summary.name}</h2>
       <p className="muted small">
         Production last 12 months up to <b>{summary.productionCutoff}</b>
+        {onShowOnMap && <> · <button className="link-btn inline" onClick={onShowOnMap}>Show on map</button></>}
       </p>
 
       <div className="tiles">

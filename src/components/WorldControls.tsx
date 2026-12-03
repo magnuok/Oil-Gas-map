@@ -2,7 +2,7 @@ import type { MapMode, WorldFuel, WorldLayers, WorldMetric } from '../types';
 import { BALANCE_RAMP, FLOW_COLORS, VOLUME_RAMP } from '../map/world';
 
 const MODES: { id: MapMode; label: string; hint: string }[] = [
-  { id: 'regions', label: 'Infrastructure', hint: 'fields, platforms, pipelines … of the selected regions' },
+  { id: 'regions', label: 'Infrastructure', hint: 'fields, platforms, pipelines …' },
   { id: 'world', label: 'World energy', hint: 'country production/consumption and trade flows only' },
   { id: 'both', label: 'Both', hint: 'world layers underneath the infrastructure' },
 ];

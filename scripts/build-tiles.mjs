@@ -77,6 +77,33 @@ const isInactive = (p) =>
   p.active === false || p.status === 'Shut down' || ['DECOMMISSIONED', 'REMOVED', 'NOT IN USE', 'ABANDONED'].includes(String(p.phase ?? '').toUpperCase());
 const minzoomOf = (spec, p) => (isInactive(p) ? Math.max(spec.minzoom(p), INACTIVE_MINZOOM) : spec.minzoom(p));
 
+const round = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+/** Names that only say "unnamed" – kept out of the search index (they are still on the map). */
+const GENERIC_NAME = /^(Flare site|Segment \d|Platform [A-Z]{2}-\d)/;
+/**
+ * One search entry: [id, name, kind, region(s), bbox, country, subtitle, weight, layer source?]. Unnamed satellite
+ * detections and pipeline segments are left out; weight orders equal matches (production, processing).
+ */
+function searchRecord(p, b) {
+  const name = String(p.name ?? '').trim();
+  if (!name || GENERIC_NAME.test(name) || /SATELLITE-DETECTED/i.test(String(p.type ?? ''))) return null;
+  const status = p.status ? String(p.status) : p.active === false ? 'Inactive' : '';
+  const sub =
+    p.kind === 'field' ? [p.hc, status].filter(Boolean).join(' · ')
+      : p.kind === 'facility' ? String(p.type ?? p.category ?? '')
+        : p.kind === 'pipeline' ? [p.medium, p.dimension ? `${p.dimension}"` : ''].filter(Boolean).join(' ')
+          : p.kind === 'discovery' ? String(p.hc ?? '')
+            : '';
+  const weight = p.kind === 'field' ? round(p.oe12) : p.kind === 'facility' ? (p.processing ? 1 : 0) + (p.active === false ? -1 : 0) : p.active === false ? -1 : 0;
+  return [p.id, name, p.kind, p.region, searchBox(b), p.country ?? '', sub.toLowerCase().replace(/^./, (c) => c.toUpperCase()), weight, ...(p.src ? [p.src] : [])];
+}
+
+/** bbox at ~100 m precision; a point is stored as [lon, lat] */
+const searchBox = (b) => {
+  const r = b.map((v) => Math.round(v * 1000) / 1000);
+  return r[0] === r[2] && r[1] === r[3] ? [r[0], r[1]] : r;
+};
+
 const readJson = async (p) => JSON.parse(await readFile(p, 'utf8'));
 const tileValue = (v) => (v != null && typeof v === 'object' ? JSON.stringify(v) : v);
 
@@ -111,6 +138,9 @@ export async function build({ ifMissing = false } = {}) {
     groups.get(k).push(f);
   };
   const counts = {};
+  /** slim global search index: named features of every region + companies (see searchRecord) */
+  const search = [];
+  const companies = new Map();
   for (const region of regions) {
     const lookup = { main: [], wells: [] };
     const countryOfField = new Map();
@@ -141,14 +171,45 @@ export async function build({ ifMissing = false } = {}) {
         counts[layer] = (counts[layer] ?? 0) + 1;
         if (!spec.noLookup) {
           const lp = Object.fromEntries(Object.entries(p).filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
-          lookup[spec.lookupFile ?? 'main'].push({ p: lp, b: bboxOf(f.geometry) });
+          const b = bboxOf(f.geometry);
+          lookup[spec.lookupFile ?? 'main'].push({ p: lp, b });
+          if (!spec.lookupFile) {
+            const rec = searchRecord(lp, b);
+            if (rec) search.push(rec);
+          }
         }
+      }
+    }
+    // companies: one search entry per company across regions, its bbox = all its fields
+    const companyFile = path.join(DATA, region, 'companies.json');
+    if (existsSync(companyFile)) {
+      const boxes = new Map(lookup.main.map((r) => [r.p.id, r.b]));
+      for (const c of (await readJson(companyFile)).companies ?? []) {
+        const prev = companies.get(c.id) ?? { id: c.id, name: c.name, short: c.short, equity12: 0, fields: 0, regions: [], b: null };
+        prev.equity12 += c.equity12 ?? 0;
+        prev.fields += c.fields?.length ?? 0;
+        prev.regions.push(region);
+        for (const f of c.fields ?? []) {
+          const fb = boxes.get(f.id);
+          if (!fb) continue;
+          prev.b = prev.b ? [Math.min(prev.b[0], fb[0]), Math.min(prev.b[1], fb[1]), Math.max(prev.b[2], fb[2]), Math.max(prev.b[3], fb[3])] : [...fb];
+        }
+        companies.set(c.id, prev);
       }
     }
     // wells are most of the Norwegian/UK records – a separate file, loaded only for well searches/clicks
     await writeFile(path.join(STAGE, 'lookup', `${region}.json`), JSON.stringify(lookup.main));
     if (lookup.wells.length) await writeFile(path.join(STAGE, 'lookup', `${region}.wells.json`), JSON.stringify(lookup.wells));
   }
+  for (const c of companies.values()) {
+    if (!c.b || !(c.equity12 > 0 || c.fields > 0)) continue;
+    search.push([c.id, c.name, 'company', c.regions.join(','), searchBox(c.b), '', `${c.fields} field${c.fields === 1 ? '' : 's'}`, round(c.equity12)]);
+  }
+  // fields, discoveries, licences and companies come first (small); platforms, pipelines and flares follow
+  const first = new Set(['field', 'discovery', 'licence', 'company']);
+  await writeFile(path.join(STAGE, 'lookup', 'search.json'), JSON.stringify(search.filter((r) => first.has(r[2]))));
+  await writeFile(path.join(STAGE, 'lookup', 'search-more.json'), JSON.stringify(search.filter((r) => !first.has(r[2]))));
+  log(`search index: ${search.length} entries`);
   log(`features: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 
   // ---- tile -----------------------------------------------------------------------------------

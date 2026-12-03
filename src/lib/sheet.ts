@@ -29,8 +29,8 @@ function heights(): Record<Snap, number> {
  * `--sheet-h` on the app root, which the sheet, the timeline, chips and map controls all read.
  * While dragging we write the variable directly (no React render per frame).
  */
-export function useSheet(enabled: boolean) {
-  const [snap, setSnapState] = useState<Snap>('half');
+export function useSheet(enabled: boolean, initial: Snap = 'half') {
+  const [snap, setSnapState] = useState<Snap>(initial);
   const [sizes, setSizes] = useState(() => (typeof window === 'undefined' ? { peek: 80, half: 400, full: 760 } : heights()));
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);

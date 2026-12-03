@@ -16,7 +16,17 @@ export function companyColor(rank: number) {
 }
 
 /** List / treemap of all companies: who are the big players vs the long tail? */
-export function CompanyList({ data, onPick }: { data: CompaniesFile | null; onPick: (id: string) => void }) {
+const RANK_MAX = 150;
+
+export function CompanyList({ data, onPick, scope = 'world', onScope, scopeLabel }: {
+  data: CompaniesFile | null;
+  onPick: (id: string) => void;
+  /** whole world, or only the data regions in view */
+  scope?: 'world' | 'view';
+  onScope?: (s: 'world' | 'view') => void;
+  /** name of what is in view ("Norway – …", "3 regions in view"); null when the map shows the world */
+  scopeLabel?: string | null;
+}) {
   const [metric, setMetric] = useState<Metric>('equity12');
   const m = METRICS.find((x) => x.id === metric)!;
 
@@ -47,6 +57,14 @@ export function CompanyList({ data, onPick }: { data: CompaniesFile | null; onPi
     <div className="panel-body">
       <div className="kicker">Companies</div>
       <h2>Who produces?</h2>
+      {onScope && (
+        <div className="seg full scope-seg" role="group" aria-label="Companies of">
+          <button className={scope === 'world' || !scopeLabel ? 'on' : ''} onClick={() => onScope('world')}>Whole world</button>
+          <button className={scope === 'view' && scopeLabel ? 'on' : ''} disabled={!scopeLabel} onClick={() => onScope('view')} title={scopeLabel ? `Data regions in view: ${scopeLabel}` : 'Zoom in to rank the companies of the regions in view'}>
+            {scopeLabel && scope === 'view' ? scopeLabel : 'Regions in view'}
+          </button>
+        </div>
+      )}
       <div className="seg full" style={{ margin: '6px 0 4px' }}>
         {METRICS.map((x) => (
           <button key={x.id} className={metric === x.id ? 'on' : ''} onClick={() => setMetric(x.id)}>{x.label}</button>
@@ -83,7 +101,7 @@ export function CompanyList({ data, onPick }: { data: CompaniesFile | null; onPi
 
       <h3>Ranking <span className="muted small">({m.unit})</span></h3>
       <ol className="rank">
-        {ranked.map((c) => (
+        {ranked.slice(0, RANK_MAX).map((c) => (
           <li key={c.id} onClick={() => onPick(c.id)} title={c.name}>
             <span className="rank-name">
               <i style={{ background: companyColor(rankOf.get(c.id)!) }} />
@@ -96,6 +114,7 @@ export function CompanyList({ data, onPick }: { data: CompaniesFile | null; onPi
           </li>
         ))}
       </ol>
+      {ranked.length > RANK_MAX && <p className="small muted">Top {RANK_MAX} of {ranked.length} – search for any company by name.</p>}
       <p className="source small muted">{data.note} Petoro manages the Norwegian State's Direct Financial Interest (SDFI).</p>
     </div>
   );
