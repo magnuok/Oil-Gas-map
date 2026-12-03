@@ -22,7 +22,7 @@ more detailed as you zoom in – there is no region to pick, like Google Maps or
 
 ## Features
 * Vector map (MapLibre GL) in a **Paper** (default) or **Ink** theme, with toggleable layers: fields, **production bubbles**
-  (area ∝ output), discoveries, platforms & plants (icons by type, gold ring = processing), **refineries, LNG & terminals** (own toggle;
+  (area ∝ output), discoveries, platforms & plants (icons by type, gold ring = processing), **refineries, LNG & terminals** (own toggle, off by default;
   smaller and fainter when zoomed out, sized by capacity – OGIM capacity converted to kboe/d),
   subsea templates, pipelines (by medium & diameter), wellbores, production licences, quadrant grid.
 * **Supplementary data sources** merged into every region they cover and switchable under

@@ -38,7 +38,7 @@ const DEFAULT_LAYERS: LayerState = {
     bubbles: true,
     discoveries: true,
     facilities: true,
-    downstream: true,
+    downstream: false,
     subsea: false,
     flaring: false,
     pipelines: true,
