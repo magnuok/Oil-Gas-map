@@ -295,7 +295,7 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
     for (const { group, layer } of allSpecs) {
       if (group !== 'world' && group !== 'history' && !state.visible[group]) continue;
       // present-day production bubbles make no sense in 1950 – the timeline's country bubbles take their place
-      if (history && (group === 'bubbles' || group === 'flaring')) continue;
+      if (history && (group === 'bubbles' || group === 'flaring' || group === 'density')) continue;
       if (!map.getSource((layer as { source: string }).source)) continue;
       // place our layers below the basemap's place labels when possible
       const before = map.getStyle().layers?.find((l) => l.type === 'symbol' && /place|label/i.test(l.id) && !allSpecs.some((s) => s.layer.id === l.id))?.id;

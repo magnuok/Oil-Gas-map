@@ -14,6 +14,7 @@ const MAIN_LAYERS: { id: LayerId; label: string; hint?: string }[] = [
   { id: 'facilities', label: 'Platforms & plants' },
   { id: 'pipelines', label: 'Pipelines' },
   { id: 'discoveries', label: 'Discoveries', hint: 'not yet developed' },
+  { id: 'density', label: 'Infrastructure density', hint: 'glow when zoomed out' },
 ];
 /** Specialist layers – folded away under "More layers". */
 const MORE_LAYERS: { id: LayerId; label: string; hint?: string }[] = [

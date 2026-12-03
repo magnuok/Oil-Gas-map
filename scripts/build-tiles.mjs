@@ -41,7 +41,8 @@ const MAX_ZOOM = 10; // ~10 m precision at extent 4096; the map overzooms beyond
 
 /** Map layers: source layer id → snapshot file and the zoom from which a feature is in the tiles. */
 const LAYERS = {
-  // small outlines are invisible at world scale – they join the tiles as their size becomes visible
+  // fields, facilities, pipelines and flares are ranked per tile (see RANKED below); `minzoom` is only the
+  // fallback for features without a usable position
   fields: { file: 'fields', minzoom: (p) => (p.areaKm2 >= 1000 ? 0 : p.areaKm2 >= 100 ? 2 : p.areaKm2 >= 10 ? 4 : 5) },
   // production bubbles: big producers everywhere, the rest when zooming in
   fieldpoints: { file: 'fieldpoints', minzoom: (p) => (p.oe12 >= 1 ? 0 : p.oe12 > 0.05 ? 2 : p.oe12 > 0 ? 4 : 6), noLookup: true },
@@ -61,7 +62,73 @@ const LAYERS = {
   licences: { file: 'licences', minzoom: () => 3 },
   grid: { file: 'quadrants', minzoom: () => 3, noLookup: true },
   flares: { file: null, minzoom: (p) => (p.latest >= 200 ? 0 : p.latest >= 20 ? 2 : p.latest >= 2 ? 4 : 6) },
+  // installation density, pre-aggregated per DENSITY_CELL° cell – drawn as a heatmap when zoomed out
+  density: { file: null, minzoom: () => 0, maxzoom: 7, noLookup: true },
 };
+
+/**
+ * Level of detail by rank instead of fixed thresholds: in every tile of zoom z only the `perTile` most
+ * important features (by `score`) are included, so dense areas (Gulf of Mexico, Permian, North Sea) stay
+ * readable while sparse ones show their smaller fields and platforms early. A feature's minimum zoom is
+ * the first zoom at which it is among the top of its tile (ranking a tile's features again in one of its
+ * four children can only move a feature up, so it stays in from then on); by `maxZoom` everything is in.
+ * The production bubbles keep their production thresholds – they also feed the "In view" statistics.
+ */
+const FACILITY_SCORE = { refinery: 900, lng: 900, terminal: 500, gasplant: 400, loading: 300, floater: 250, ship: 250, onshore: 150, fixed: 20, landfall: 10, wind: 5, other: 5, subsea: 2, compressor: 1 };
+const fieldScore = (p) => (Number(p.oe12) || 0) + (Number(p.areaKm2) || 0) / 2000;
+const RANKED = {
+  // production first (MSm³ o.e./yr); a big undeveloped outline counts like a small producer (2000 km² ≈ 1)
+  fields: { perTile: 48, maxZoom: 7, score: fieldScore },
+  facilities: {
+    perTile: 64,
+    maxZoom: 8,
+    score: (p) =>
+      (FACILITY_SCORE[p.category] ?? 10) + (p.processing ? 400 : 0) +
+      // named platforms before satellite detections
+      (/SATELLITE-DETECTED/i.test(String(p.type ?? '')) ? 0 : 10),
+  },
+  // diameter in inches; named trunk lines and long lines first
+  pipelines: { perTile: 64, maxZoom: 7, score: (p, b) => (Number(p.dimension) || 0) + (p.label ? 40 : 0) + Math.min(60, Math.hypot(b[2] - b[0], b[3] - b[1]) * 10) },
+  // flared volume (million m³ in the latest year)
+  flares: { perTile: 40, maxZoom: 7, score: (p) => Number(p.latest) || 0 },
+};
+
+/** Tile x/y of a lon/lat at zoom z (Web Mercator). */
+function tileOf(lon, lat, z) {
+  const n = 2 ** z;
+  const la = Math.max(-85.05, Math.min(85.05, lat)) * (Math.PI / 180);
+  const x = Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));
+  const y = Math.min(n - 1, Math.max(0, Math.floor(((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2) * n)));
+  return x * n + y;
+}
+
+/** Stable pseudo-random tie-break, so equal scores are spread instead of taken in file order. */
+function hash(id) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/** items: { score, lon, lat, id } → minimum zoom per item (same order). */
+function rankedMinzooms(items, { perTile, maxZoom }) {
+  const out = new Array(items.length).fill(maxZoom);
+  const order = items.map((it, i) => ({ i, s: it.score + hash(it.id) * 1e-6 })).sort((a, b) => b.s - a.s);
+  for (let z = 0; z < maxZoom; z++) {
+    const taken = new Map(); // tile → features ranked so far (all of them, also those already in)
+    for (const { i } of order) {
+      const k = tileOf(items[i].lon, items[i].lat, z);
+      const c = taken.get(k) ?? 0;
+      if (c >= perTile) continue;
+      taken.set(k, c + 1);
+      if (out[i] > z) out[i] = z;
+    }
+  }
+  return out;
+}
+
+/** Installation density: a point per cell with the number of active facilities in it. */
+const DENSITY_CELL = 0.25;
+const DENSITY_SKIP = new Set(['landfall', 'wind', 'other']);
 /** Properties used by src/map/layers.ts (styles, filters) and MapView (hover) – everything else stays in the lookup. */
 const TILE_PROPS = new Set([
   'id', 'kind', 'name', 'region', 'src', 'sup', 'category', 'processing', 'active', 'startup', 'status', 'hc', 'oe12', 'areaKm2',
@@ -138,6 +205,9 @@ export async function build({ ifMissing = false } = {}) {
     groups.get(k).push(f);
   };
   const counts = {};
+  /** features of the ranked layers, tiled once every region is read (ranking crosses region borders) */
+  const ranked = Object.fromEntries(Object.keys(RANKED).map((l) => [l, []]));
+  const density = new Map(); // cell key → count
   /** slim global search index: named features of every region + companies (see searchRecord) */
   const search = [];
   const companies = new Map();
@@ -167,7 +237,14 @@ export async function build({ ifMissing = false } = {}) {
         delete p.supersedes;
         const props = {};
         for (const [k, v] of Object.entries(p)) if (v != null && TILE_PROPS.has(k)) props[k] = tileValue(v);
-        add(layer, { type: 'Feature', geometry: f.geometry, properties: props }, minzoomOf(spec, p));
+        const feature = { type: 'Feature', geometry: f.geometry, properties: props };
+        if (RANKED[layer]) ranked[layer].push({ feature, p, inactive: isInactive(p) });
+        else add(layer, feature, minzoomOf(spec, p));
+        if (layer === 'facilities' && !isInactive(p) && !p.sup && !DENSITY_SKIP.has(p.category) && f.geometry.type === 'Point') {
+          const [lon, lat] = f.geometry.coordinates;
+          const k = `${Math.floor(lon / DENSITY_CELL)}|${Math.floor(lat / DENSITY_CELL)}`;
+          density.set(k, (density.get(k) ?? 0) + 1);
+        }
         counts[layer] = (counts[layer] ?? 0) + 1;
         if (!spec.noLookup) {
           const lp = Object.fromEntries(Object.entries(p).filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
@@ -210,6 +287,31 @@ export async function build({ ifMissing = false } = {}) {
   await writeFile(path.join(STAGE, 'lookup', 'search.json'), JSON.stringify(search.filter((r) => first.has(r[2]))));
   await writeFile(path.join(STAGE, 'lookup', 'search-more.json'), JSON.stringify(search.filter((r) => !first.has(r[2]))));
   log(`search index: ${search.length} entries`);
+  // ---- level of detail: rank the ranked layers per tile ----------------------------------------
+  for (const [layer, list] of Object.entries(ranked)) {
+    const spec = RANKED[layer];
+    const items = list.map(({ feature, p }) => {
+      const b = bboxOf(feature.geometry);
+      return { id: String(p.id ?? ''), lon: (b[0] + b[2]) / 2, lat: (b[1] + b[3]) / 2, score: spec.score(p, b) };
+    });
+    // shut-down / removed features stay out of the ranking (hidden unless "Show shut down" is on)
+    const active = items.map((it, i) => i).filter((i) => !list[i].inactive && Number.isFinite(items[i].lon));
+    const zooms = rankedMinzooms(active.map((i) => items[i]), spec);
+    const zoomOf = new Map(active.map((i, j) => [i, zooms[j]]));
+    const hist = {};
+    list.forEach(({ feature, p, inactive }, i) => {
+      const z = inactive ? minzoomOf(LAYERS[layer], p) : zoomOf.get(i) ?? LAYERS[layer].minzoom(p);
+      hist[z] = (hist[z] ?? 0) + 1;
+      add(layer, feature, z);
+    });
+    log(`${layer} by minzoom: ${Object.entries(hist).map(([z, n]) => `z${z} ${n}`).join(', ')}`);
+  }
+  for (const [k, n] of density) {
+    const [cx, cy] = k.split('|').map(Number);
+    add('density', { type: 'Feature', geometry: { type: 'Point', coordinates: [(cx + 0.5) * DENSITY_CELL, (cy + 0.5) * DENSITY_CELL] }, properties: { n } }, 0);
+  }
+  counts.density = density.size;
+
   log(`features: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 
   // ---- tile -----------------------------------------------------------------------------------
@@ -219,6 +321,7 @@ export async function build({ ifMissing = false } = {}) {
       layer,
       archive: LAYERS[layer].archive ?? 'atlas',
       minzoom: Number(minzoom),
+      maxzoom: LAYERS[layer].maxzoom ?? MAX_ZOOM,
       vt: geojsonvt({ type: 'FeatureCollection', features }, { maxZoom: MAX_ZOOM, indexMaxZoom: 5, indexMaxPoints: 50000, tolerance: 3, extent: 4096, buffer: 64 }),
     };
   });
@@ -235,7 +338,7 @@ export async function build({ ifMissing = false } = {}) {
       const t = idx.vt.getTile(z, x, y);
       if (!t || !t.features.length) continue;
       any = true;
-      if (idx.minzoom > z) continue;
+      if (idx.minzoom > z || idx.maxzoom < z) continue;
       (byLayer[idx.layer] ??= { features: [] }).features.push(...t.features);
     }
     if (!any) return;

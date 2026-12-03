@@ -103,9 +103,16 @@ The snapshots in `public/data/<region>/` are the source of truth, but the app do
 | `tiles/index.json` | data version (part of every URL above), sizes | at start-up (1 kB) |
 | `<region>/fields/<id>.json`, `summary.json`, `companies.json` | production series, region statistics, equity | when a field is opened / at start-up (all regions, ~90 kB) / Companies tab |
 
-Switching layer sources on/off is a map filter, not a download. Features get a minimum
-zoom by importance (refineries from zoom 0, compressor stations and subsea templates from 5, wells from 7),
-which keeps low-zoom tiles small (largest ~240 kB). Measured with an iPhone profile: whole world at start
+Switching layer sources on/off is a map filter, not a download. **Level of detail is ranked per tile**:
+for fields, platforms & plants, pipelines and flare sites, every tile of zoom *z* holds only the most important
+features in it (48–64 per tile: production and size for fields; refineries, LNG, terminals and processing
+plants before platforms, subsea templates and compressor stations; diameter, name and length for pipelines;
+flared volume for flare sites). A feature joins the map at the first zoom where it ranks in its tile, so busy
+areas (Gulf of Mexico, Permian, North Sea) stay readable while sparse ones show their small fields early;
+by zoom 7–8 everything is in. Production bubbles keep fixed production thresholds (they also feed *Explore*),
+wells start at zoom 7, shut-down features at 8. This keeps low-zoom tiles small (largest ~135 kB).
+Zoomed out, an **infrastructure density** heatmap (active platforms & plants per 0.25° cell, log-scaled) shows
+where the hidden detail is; it fades out by zoom 7 and can be switched off under *Layers*. Measured with an iPhone profile: whole world at start
 ≈ 350 kB of data, Norway ≈ 420 kB (before: 7.4 MB compressed / 44 MB parsed for the whole world).
 
 A service worker (`public/sw.js`, production builds only) keeps tile ranges and data files the phone has

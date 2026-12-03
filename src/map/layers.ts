@@ -51,11 +51,14 @@ export const SOURCES = {
   fieldpoints: 'fieldpoints',
   /** only from supplementary layer sources (public/data/extra/flaring) */
   flares: 'flares',
+  /** facilities per 0.25° cell, for the heatmap when zoomed out */
+  density: 'density',
 } as const;
 export type SourceId = keyof typeof SOURCES;
 
 /** Which sources a UI layer needs (sources are lazily loaded the first time a layer is shown). */
 export const LAYER_SOURCES: Record<LayerId, SourceId> = {
+  density: 'density',
   fields: 'fields',
   discoveries: 'discoveries',
   facilities: 'facilities',
@@ -149,6 +152,33 @@ export function buildLayers(state: LayerState, company = false, time?: TimeFilte
   );
 
   return [
+    // --- Infrastructure density – a glow where platforms and plants cluster, fading out as they appear -------
+    {
+      group: 'density',
+      layer: {
+        id: 'density-heat',
+        type: 'heatmap',
+        source: 'density',
+        maxzoom: 7.5,
+        paint: {
+          // n = facilities in a 0.25° cell; log so the Gulf of Mexico doesn't drown out everything else
+          'heatmap-weight': ['min', 1, ['/', ['ln', ['+', 1, ['get', 'n']]], 4]],
+          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 0, 1.1, 4, 1.4, 7, 2],
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 6, 3, 14, 5, 24, 7, 40],
+          'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.7, 4.5, 0.6, 7, 0],
+          'heatmap-color': [
+            'interpolate',
+            ['linear'],
+            ['heatmap-density'],
+            0, 'rgba(251,191,36,0)',
+            0.15, dark ? 'rgba(251,191,36,0.25)' : 'rgba(251,191,36,0.3)',
+            0.4, 'rgba(249,115,22,0.55)',
+            0.7, 'rgba(234,88,12,0.75)',
+            1, 'rgba(190,24,93,0.85)',
+          ],
+        },
+      },
+    },
     // --- Block grid -------------------------------------------------------
     {
       group: 'grid',

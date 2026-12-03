@@ -30,6 +30,7 @@ import type { BaseProps, CompaniesFile, Company, CountriesFile, HistoryFile, His
 const DEFAULT_LAYERS: LayerState = {
   mode: 'regions',
   visible: {
+    density: true,
     fields: true,
     bubbles: true,
     discoveries: true,
