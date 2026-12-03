@@ -1,6 +1,6 @@
 {
  "id": "flaring",
- "fetchedAt": "2026-12-01T22:07:14.314Z",
+ "fetchedAt": "2026-12-03T18:50:36.608Z",
  "source": "OGIM v3.1 (Zenodo record 24505991)",
  "regions": {
   "af": 1203,
@@ -9,7 +9,8 @@
   "br": 108,
   "ca": 404,
   "cis": 1928,
-  "eu": 91,
+  "dk": 9,
+  "eu": 82,
   "gom": 50,
   "me": 1528,
   "mx": 213,

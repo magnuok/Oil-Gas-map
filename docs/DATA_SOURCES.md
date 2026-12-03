@@ -93,6 +93,21 @@ Status legend: ✅ in use · 🟡 evaluated, planned · ⚪ candidate, not yet e
 | Script | `scripts/fetch-history.mjs` → `public/data/history.json`; `npm run fetch:history` (part of `fetch:world`). OWID CSVs and the EIA page are cached in `.cache/owid/` |
 | Not found | Open per-country series 1860–1899 other than the US (Etemad & Luciani's book covers 1800+ but the Shift Project release starts in 1900); field-level discovery years world-wide (GEM has ~6 %; Wikidata P575/P571 and Wikipedia's lists of oil fields are CC BY-SA candidates for a curated giant-fields layer) |
 
+### ✅ Denmark – Danish Energy Agency (Energistyrelsen)
+| | |
+|---|---|
+| Production | "Monthly and yearly production" page: workbook `1972-<last year>.xlsx` with **annual** oil (thousand m³), gas (million Nm³) and water per field. Monthly figures exist only as PDF reports (SI and OFU units), so the app shows the annual totals as an even monthly profile (labelled) and the cut-off is the last full year |
+| Fields | Shapefile "field delineations" (ED50 / UTM 31N → WGS84 in `scripts/shapefile.mjs`); fields delineated in parts ("South Arne – western part", "Halfdan (Igor area)") are merged. Workbook names that differ: Syd Arne = South Arne, Tyra SE = Tyra Southeast; Ravn has no outline |
+| Facilities | Shapefile "offshore installations" (66): name, category, function, operator, start year, status, water depth |
+| Licences / ownership | Shapefile "licences" (operator only) – shares from Global Energy Monitor where GEM has the field |
+| Pipelines | Global Energy Monitor |
+| Script | `scripts/fetch-ens.mjs` → `public/data/dk/`; Denmark leaves the GEM "Rest of Europe" region while enabled |
+
+### 🟡 Netherlands – NLOG (TNO)
+Production per field/well/facility and field outlines are behind NLOG's datacenter app (`/nlog-mapviewer-api/rest/…`).
+That API is not documented for public reuse, so it is not used; to do: ask TNO/NLOG about a supported export or
+use the downloads they offer under "Models, maps and datasets".
+
 ### ✅ USA – Gulf of America federal offshore – BOEM / BSEE
 | | |
 |---|---|
@@ -191,7 +206,7 @@ Production at field (or well) level is published by regulators. Priority order f
 |---|---|---|---|---|---|
 | Norway | Sodir FactPages | monthly / field | yes (ArcGIS) | NLOD | ✅ |
 | United Kingdom (UKCS) | North Sea Transition Authority – Open Data hub + PPRS (Petroleum Production Reporting System) | monthly / field | yes (ArcGIS hub: fields, wells, pipelines, platforms, licences) | OGL v3 | ✅ |
-| Denmark | Danish Energy Agency (Energistyrelsen) – monthly/annual production per field | monthly / field | yes (GEUS / DEA GIS) | open | 🟡 |
+| Denmark | Danish Energy Agency (Energistyrelsen) – annual production per field (monthly as PDF only) | annual / field | yes (DEA shapefiles) | open | ✅ |
 | Netherlands | NLOG (TNO / Ministry of Economic Affairs) | monthly / field & well | yes | open | 🟡 |
 | Germany | LBEG (Niedersachsen) annual report | annual / field | partial | open | ⚪ |
 | USA – federal offshore Gulf of America | BOEM / BSEE data centers | monthly / well completion (OGOR-A since 1947) | blocks, platforms, pipelines (File Geodatabase) | public domain | ✅ (Pacific OCS not yet) |

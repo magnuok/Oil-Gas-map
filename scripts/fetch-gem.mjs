@@ -79,11 +79,11 @@ function unzip(buf, match) {
 
 // ---- helpers ---------------------------------------------------------------
 
-const splitCountries = (s) => String(s ?? '').split(/;\s*|,\s*/).map((c) => c.trim()).filter(Boolean);
+export const splitCountries = (s) => String(s ?? '').split(/;\s*|,\s*/).map((c) => c.trim()).filter(Boolean);
 const ALL_GEM_COUNTRIES = new Set(Object.values(GEM_REGIONS).flatMap((r) => Object.keys(r.countries)));
 
 /** "Saudi Arabian Oil Co [100.0%]; TotalEnergies SE [30.0%]" → [{company, share}] */
-function parseOwners(s) {
+export function parseOwners(s) {
   const out = [];
   for (const part of String(s ?? '').split(/;\s*/)) {
     const m = part.match(/^(.*?)\s*\[([\d.]+)%\]\s*$/);
@@ -156,7 +156,7 @@ function simplifyFieldGeometry(geometry, tolerance = 0.0005) {
 
 const DIRECTIONAL = /^(north|south|east|west|greater|upper|lower|central|new|big|little)$/i;
 /** "Ahvaz-Asmari Oil Field (Khuzestan, Iran)" → "Ahvaz-Asmari"; keeps "North Field" */
-function fieldName(raw) {
+export function fieldName(raw) {
   let n = String(raw ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
   const stripped = n.replace(/\s+(oil|gas|condensate|oil and gas|gas and condensate|oil & gas)?\s*(field|project|development|complex|unit|cluster)s?$/i, '').trim();
   if (stripped.length >= 3 && !DIRECTIONAL.test(stripped) && stripped !== n) n = stripped;
@@ -488,6 +488,13 @@ async function checkCoverage() {
   const names = new Set([...areas.features, ...points.features].flatMap((f) => splitCountries(f.properties.CountriesOrAreas)));
   const unassigned = [...names].filter((c) => !ALL_GEM_COUNTRIES.has(c) && !NATIONAL_SOURCE_COUNTRIES.has(c)).sort();
   if (unassigned.length) log(`WARNING – GEM countries not assigned to any region: ${unassigned.join(', ')}`);
+}
+
+/** All GOGET units (outlines + points), downloaded once into .cache/gem – for national sources that
+ * borrow GEM's ownership data (fetch-ens.mjs). */
+export async function gemUnits() {
+  const [areas, points] = await Promise.all([loadJson('goget_areas_latest.geojson', URLS.gogetAreas), loadJson('goget_map_latest.geojson', URLS.gogetPoints)]);
+  return [...areas.features, ...points.features];
 }
 
 /** Build one or more GEM regions (ids from GEM_REGIONS). */

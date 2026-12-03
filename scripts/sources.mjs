@@ -57,6 +57,11 @@ const ALL = [
     note: 'Downloads ~136k PPRS production rows; takes a few minutes.',
   },
   {
+    id: 'dk', label: 'Denmark – Danish Energy Agency (Energistyrelsen)', kind: 'region', group: 'national',
+    script: './fetch-ens.mjs', outputs: ['dk'], staleAfterDays: 400, countries: { Denmark: 'DK' },
+    note: 'Annual production per field (the DEA publishes monthly figures only as PDF); field outlines, installations and licences from its shapefiles; ownership from GEM.',
+  },
+  {
     id: 'gom', label: 'USA – Gulf of America federal offshore – BOEM/BSEE', kind: 'region', group: 'national',
     script: './fetch-boem.mjs', outputs: ['gom'], staleAfterDays: 60,
     area: { country: 'United States', iso: 'US', bbox: [-98.5, 23, -80.5, 30.6], offshore: true },

@@ -1,6 +1,6 @@
 {
  "id": "ogim",
- "fetchedAt": "2026-12-01T22:07:13.293Z",
+ "fetchedAt": "2026-12-03T18:50:30.372Z",
  "source": "OGIM v3.1 (Zenodo record 24505991)",
  "regions": {
   "af": 578,
@@ -9,7 +9,8 @@
   "br": 228,
   "ca": 5543,
   "cis": 512,
-  "eu": 623,
+  "dk": 9,
+  "eu": 554,
   "gom": 10,
   "me": 567,
   "mx": 755,
@@ -19,12 +20,12 @@
   "us": 4941
  },
  "counts": {
-  "facilities": 15385,
+  "facilities": 15325,
   "refinery": 656,
   "lng": 333,
   "gasplant": 3553,
   "terminal": 3545,
-  "fixed": 1707,
+  "fixed": 1647,
   "ship": 64,
   "compressor": 5526,
   "floater": 1

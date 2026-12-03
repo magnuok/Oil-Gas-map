@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-01T22:12:34.067Z",
+ "generatedAt": "2026-12-03T18:52:24.715Z",
  "sources": {
   "no": {
    "id": "no",
@@ -97,20 +97,20 @@
    "group": "gem",
    "staleAfterDays": 180,
    "note": "GEM feeds (~170 MB) are downloaded once into .cache/gem and reused for every GEM region.",
-   "fetchedAt": "2026-11-28T20:18:47.940Z",
+   "fetchedAt": "2026-12-03T18:50:09.635Z",
    "productionCutoff": "2025",
    "counts": {
-    "fields": 1038,
-    "producingFields": 562,
+    "fields": 1013,
+    "producingFields": 555,
     "discoveries": 0,
     "facilities": 151,
-    "pipelines": 824,
+    "pipelines": 816,
     "wellbores": 0
    },
-   "bytes": 3967264,
-   "files": 1048,
-   "builtAt": "2026-11-28T20:18:47.940Z",
-   "durationS": null
+   "bytes": 3913458,
+   "files": 1023,
+   "builtAt": "2026-12-03T18:50:09.749Z",
+   "durationS": 1
   },
   "cis": {
    "id": "cis",
@@ -299,21 +299,21 @@
    "licence": "CC BY 4.0",
    "attribution": "OGIM v3.1, Environmental Defense Fund / MethaneSAT",
    "url": "https://zenodo.org/records/24505991",
-   "fetchedAt": "2026-12-01T22:07:13.293Z",
+   "fetchedAt": "2026-12-03T18:50:30.372Z",
    "productionCutoff": null,
    "counts": {
-    "facilities": 15385,
+    "facilities": 15325,
     "refinery": 656,
     "lng": 333,
     "gasplant": 3553,
     "terminal": 3545,
-    "fixed": 1707,
+    "fixed": 1647,
     "ship": 64,
     "compressor": 5526,
     "floater": 1
    },
-   "bytes": 5579178,
-   "files": 15,
+   "bytes": 5557411,
+   "files": 16,
    "regions": [
     "af",
     "asia",
@@ -321,6 +321,7 @@
     "br",
     "ca",
     "cis",
+    "dk",
     "eu",
     "gom",
     "me",
@@ -330,8 +331,8 @@
     "uk",
     "us"
    ],
-   "builtAt": "2026-12-01T22:07:13.300Z",
-   "durationS": 3
+   "builtAt": "2026-12-03T18:50:30.379Z",
+   "durationS": 21
   },
   "flaring": {
    "id": "flaring",
@@ -344,13 +345,13 @@
    "licence": "CC BY 4.0",
    "attribution": "VIIRS Nightfire flare volumes (Colorado School of Mines EOG), compiled in OGIM v3.1",
    "url": "https://zenodo.org/records/24505991",
-   "fetchedAt": "2026-12-01T22:07:14.314Z",
+   "fetchedAt": "2026-12-03T18:50:36.608Z",
    "productionCutoff": null,
    "counts": {
     "sites": 10731
    },
-   "bytes": 3739355,
-   "files": 15,
+   "bytes": 3739407,
+   "files": 16,
    "regions": [
     "af",
     "asia",
@@ -358,6 +359,7 @@
     "br",
     "ca",
     "cis",
+    "dk",
     "eu",
     "gom",
     "me",
@@ -367,8 +369,8 @@
     "uk",
     "us"
    ],
-   "builtAt": "2026-12-01T22:07:14.319Z",
-   "durationS": 1
+   "builtAt": "2026-12-03T18:50:36.614Z",
+   "durationS": 6
   },
   "countries": {
    "id": "countries",
@@ -444,6 +446,28 @@
    "files": 1495,
    "builtAt": "2026-12-01T22:12:34.067Z",
    "durationS": 31
+  },
+  "dk": {
+   "id": "dk",
+   "label": "Denmark – Danish Energy Agency (Energistyrelsen)",
+   "kind": "region",
+   "group": "national",
+   "staleAfterDays": 400,
+   "note": "Annual production per field (the DEA publishes monthly figures only as PDF); field outlines, installations and licences from its shapefiles; ownership from GEM.",
+   "fetchedAt": "2026-12-03T18:52:24.698Z",
+   "productionCutoff": "2025",
+   "counts": {
+    "fields": 27,
+    "producingFields": 16,
+    "discoveries": 0,
+    "facilities": 66,
+    "pipelines": 8,
+    "wellbores": 0
+   },
+   "bytes": 423775,
+   "files": 37,
+   "builtAt": "2026-12-03T18:52:24.714Z",
+   "durationS": 6
   }
  }
 }

@@ -12,7 +12,7 @@ export const GEM_REGIONS = {
     },
   },
   eu: {
-    name: 'Europe (excl. Norway & UK)',
+    name: 'Rest of Europe',
     simplify: true,
     countries: {
       Netherlands: 'NL', Denmark: 'DK', Germany: 'DE', Poland: 'PL', Italy: 'IT', Romania: 'RO', Ireland: 'IE', France: 'FR', Spain: 'ES',

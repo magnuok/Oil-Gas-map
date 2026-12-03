@@ -134,7 +134,7 @@ const roundRing = (r) => r.map(([x, y]) => [round(x, 5), round(y, 5)]);
  * directions is interior and dropped; the rest is chained into rings. Falls back to the separate
  * blocks when the edges do not close up (blocks that meet only at a corner work too).
  */
-function dissolve(polys) {
+export function dissolve(polys) {
   const key = (p) => `${p[0]},${p[1]}`;
   const edges = new Map(); // "a|b" → [a, b] (directed)
   for (const poly of polys) {
