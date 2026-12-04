@@ -225,7 +225,7 @@ async function buildTrade(countries) {
   const snapshot = {
     source: `Energy Institute Statistical Review of World Energy ${EI_EDITION} – oil inter-area movements and natural gas trade movements (pipeline, LNG)`,
     sourceUrl: 'https://www.energyinst.org/statistical-review',
-    licence: 'Energy Institute Statistical Review of World Energy © Energy Institute; data reproduced with attribution',
+    licence: '© Energy Institute – cite as "Energy Institute Statistical Review of World Energy <edition>"',
     fetchedAt: new Date().toISOString(),
     years: { oil: oil.year, gas: pipeline.year },
     units: { crude: 'Mt/year', products: 'Mt/year', pipeline: 'bcm/year', lng: 'bcm/year', mtoe: 'Mtoe/year (1 Mt oil ≈ 1 Mtoe, 1 bcm gas ≈ 0.86 Mtoe)' },

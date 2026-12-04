@@ -133,12 +133,18 @@ export default function Countries({ data, error, selected, onSelect, world, mode
   );
 }
 
+/** " 2026" from a source text that names the Statistical Review edition, else "" */
+const edition = (source: string) => {
+  const y = source.match(/World Energy\s*\(?(20\d\d)\)?/)?.[1];
+  return y ? ` ${y}` : '';
+};
+
 function Sources({ data, trade }: { data: CountriesFile; trade: TradeFile | null }) {
   return (
     <p className="source small muted">
-      Source: <a href={data.sourceUrl} target="_blank" rel="noreferrer">Our World in Data</a>. {data.source}. {data.licence}.
+      Source: <a href="https://www.energyinst.org/statistical-review" target="_blank" rel="noreferrer">Energy Institute Statistical Review of World Energy{edition(data.source)}</a>, extended with U.S. EIA data and processed by <a href={data.sourceUrl} target="_blank" rel="noreferrer">Our World in Data</a>.
       {trade && (
-        <> Trade flows: <a href={trade.sourceUrl} target="_blank" rel="noreferrer">Energy Institute Statistical Review of World Energy</a> (oil {trade.years.oil}, gas {trade.years.gas}), reproduced with attribution.</>
+        <> Trade flows – source: <a href={trade.sourceUrl} target="_blank" rel="noreferrer">Energy Institute Statistical Review of World Energy{edition(trade.source)}</a> (oil {trade.years.oil}, gas {trade.years.gas}).</>
       )}
     </p>
   );

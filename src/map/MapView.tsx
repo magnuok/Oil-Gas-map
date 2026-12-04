@@ -93,6 +93,9 @@ const blank = (): StyleSpecification => ({
 
 /** set when the vector basemap failed to load (archive missing, offline) – the fallback land/water map is used from then on */
 let basemapFailed = false;
+
+/** The Energy Institute's requested citation for Statistical Review data (world energy, trade flows, history). */
+const EI_CREDIT = 'Source: <a href="https://www.energyinst.org/statistical-review" target="_blank">Energy Institute Statistical Review of World Energy</a>';
 const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>): StyleSpecification | string =>
   new URLSearchParams(location.search).get('basemap') === 'none'
     ? blank()
@@ -122,6 +125,8 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
   const tilesUrlRef = useRef(tilesUrl);
   tilesUrlRef.current = tilesUrl;
   const attributionRef = useRef<maplibregl.AttributionControl | null>(null);
+  /** world/history mode the map credits were last built for */
+  const creditKeyRef = useRef('');
   const layersRef = useRef(layers);
   layersRef.current = layers;
   const historyRef = useRef(history);
@@ -280,10 +285,12 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Credits for the regions in view and the layer sources that are switched on. */
+  /** Credits for the regions in view, the layer sources that are switched on and the world data in use. */
   function setAttribution(map: MLMap) {
     const regionConfigs = regionIdsRef.current.map((id) => REGIONS.find((x) => x.id === id) ?? regionById(id));
     const credits = [
+      // World energy / History: country figures and trade flows come from the Energy Institute – credited first
+      ...(layersRef.current.mode !== 'regions' || historyRef.current ? [EI_CREDIT] : []),
       ...regionConfigs.map((r) => `Data © <a href="${r.sourceUrl ?? '#'}" target="_blank">${r.sourceShort ?? r.source ?? ''}</a>${r.licence ? ` (${r.licence})` : ''}`),
       ...extrasRef.current
         .filter((e) => regionIdsRef.current.some((r) => e.regions.includes(r)))
@@ -305,6 +312,11 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
     const showRegions = state.mode !== 'world';
     // the timeline replaces the present-day world layers with its own bubbles
     const showWorld = state.mode !== 'regions' && !history;
+    const creditKey = `${state.mode}|${!!history}`;
+    if (creditKey !== creditKeyRef.current) {
+      creditKeyRef.current = creditKey;
+      setAttribution(map);
+    }
 
     // one vector source holds every infrastructure layer of every region (see scripts/build-tiles.mjs);
     // the wellbores have their own archive, only added (and downloaded) while that layer is on
