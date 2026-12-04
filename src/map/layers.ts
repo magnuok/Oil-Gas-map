@@ -1,19 +1,15 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { FLARE_COLOR, HC_COLORS, HC_FALLBACK, PIPE_COLORS, PROD_RAMP } from '../config/colors';
 import type { LayerId, LayerState } from '../types';
-
-export const BASEMAPS = {
-  dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-  light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
-} as const;
+import { LABEL_FONT } from './basemap';
 
 /**
  * Satellite imagery (Esri World Imagery, no API key) with Esri's boundaries & place names on top.
- * Glyphs come from the CARTO font server, which serves the fonts our own label layers use.
+ * The glyphs (fonts of our own label layers) are set by MapView from src/map/basemap.ts.
+ * NB: Esri's terms require an ArcGIS account/licence for commercial use – sort out before charging.
  */
 export const SATELLITE: StyleSpecification = {
   version: 8,
-  glyphs: 'https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf',
   sources: {
     'sat-imagery': {
       type: 'raster',
@@ -145,7 +141,7 @@ export function fieldFill(mode: LayerState['fieldColor'], company = false): Expr
   return match('hc', HC_COLORS, HC_FALLBACK);
 }
 
-const textFont = ['Open Sans Semibold', 'Noto Sans Regular'];
+const textFont = LABEL_FONT;
 
 /** Map layers, grouped by UI layer id. Order = draw order (bottom first). */
 export function buildLayers(state: LayerState, company = false, time?: TimeFilter): { group: LayerId; layer: LayerSpecification }[] {

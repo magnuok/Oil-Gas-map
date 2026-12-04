@@ -2,10 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { DATA_URL, resolveDataBase } from './config/regions';
+import { resolveBasemap } from './map/basemap';
 import './styles.css';
 
-// the data version (and its folder) must be known before the first file is fetched
-resolveDataBase().finally(() =>
+// the data version (and its folder) and the basemap archive must be known before the map is created
+Promise.allSettled([resolveDataBase(), resolveBasemap()]).finally(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

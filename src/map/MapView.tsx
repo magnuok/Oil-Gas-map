@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type FilterSpecification, type GeoJSONSource, type LayerSpecification, type Map as MLMap, type MapGeoJSONFeature, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { BASEMAPS, CLUSTER_UNTIL, INTERACTIVE_LAYERS, SATELLITE, SOURCES, buildLayers, darkMap, type SourceId } from './layers';
+import { CLUSTER_UNTIL, INTERACTIVE_LAYERS, SATELLITE, SOURCES, buildLayers, darkMap, type SourceId } from './layers';
+import { BASEMAP_SOURCE, basemapStyle, fallbackStyle, glyphsUrl } from './basemap';
 import type { ExtraSource } from '../lib/extras';
 import { registerPmtiles } from '../lib/tiles';
 import { loadCountries, loadCountryOutlines, loadTrade } from '../lib/data';
@@ -82,16 +83,22 @@ const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coa
 
 const PICK_ORDER = [...VESSEL_INTERACTIVE, HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
 
-/** A blank style used when ?basemap=none or when the basemap CDN is unreachable. */
-const BLANK: StyleSpecification = {
+/** A blank style used when ?basemap=none or when even the fallback basemap cannot load. */
+const blank = (): StyleSpecification => ({
   version: 8,
-  glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
+  glyphs: glyphsUrl(),
   sources: {},
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b1220' } }],
-};
+});
 
-const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>) =>
-  new URLSearchParams(location.search).get('basemap') === 'none' ? BLANK : s.imagery === 'satellite' ? SATELLITE : BASEMAPS[s.basemap];
+/** set when the vector basemap failed to load (archive missing, offline) – the fallback land/water map is used from then on */
+let basemapFailed = false;
+const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>): StyleSpecification =>
+  new URLSearchParams(location.search).get('basemap') === 'none'
+    ? blank()
+    : s.imagery === 'satellite'
+      ? { ...SATELLITE, glyphs: glyphsUrl() }
+      : basemapStyle(s.basemap, basemapFailed);
 const styleKey = (s: Pick<LayerState, 'basemap' | 'imagery'>) => `${s.basemap}/${s.imagery}`;
 
 export default function MapView({ initialBounds, leftInset = 0, onView, extras, disabledSources, tilesUrl, layers, selectedId, onSelect, onPickCountry, selectedCountry, flyTo, onHover, companyShares, history, onPickEvent, dataVersion, bottomInset = 0, userLocation = null, locateStatus = 'off', onLocate, onToggleImagery, nearbyCircle = null, heading = null, vessels = null }: Props) {
@@ -198,8 +205,14 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
       syncLayers(map);
     });
     map.on('error', (e) => {
-      // Fall back to a blank background if the basemap style itself cannot load
-      if (!map.isStyleLoaded() && /style/i.test(String(e.error?.message ?? ''))) map.setStyle(BLANK);
+      // The vector basemap archive cannot be read (not published yet, offline …): switch to the land/water
+      // fallback once. If a style itself cannot load, end with a blank background.
+      const sourceId = (e as { sourceId?: string }).sourceId;
+      if (sourceId === BASEMAP_SOURCE && !basemapFailed) {
+        basemapFailed = true;
+        console.warn('Basemap unavailable – using the simple land/water map', e.error);
+        map.setStyle(fallbackStyle(layersRef.current.basemap));
+      } else if (!map.isStyleLoaded() && /style/i.test(String(e.error?.message ?? ''))) map.setStyle(blank());
     });
 
     // hover

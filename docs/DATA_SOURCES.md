@@ -230,6 +230,8 @@ licence share (current ownership; historic ownership changes are not yet applied
 ---
 
 ## 4. Basemap & tiles
-* CARTO Dark Matter / Positron vector styles (free with attribution, fair-use).
-  Alternatives without limits: OpenFreeMap, Protomaps (self-hosted PMTiles).
+* Protomaps basemap (OpenStreetMap, ODbL) self-hosted as one PMTiles archive in our R2 bucket, styled in
+  the Paper/Ink brand colours (`src/map/basemap.ts`, `.github/workflows/basemap.yml`). Free for commercial
+  use; replaced the CARTO Positron / Dark Matter styles (non-commercial only). Fallback: Natural Earth land/water.
+* Satellite: Esri World Imagery – commercial use needs an ArcGIS licence (open issue before charging).
 * Planned: EMODnet Bathymetry (WMTS, free) as an optional seabed layer.

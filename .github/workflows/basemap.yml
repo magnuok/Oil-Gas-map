@@ -1,0 +1,113 @@
+name: Basemap
+
+# Extracts the background map (OpenStreetMap in the Protomaps schema) from the Protomaps daily planet
+# build into one .pmtiles archive in our R2 bucket, with the fonts and sprites next to it, and points
+# basemap/current.json at it (read by src/map/basemap.ts). OSM changes slowly: a run every quarter is plenty.
+#
+# Bucket layout
+#   basemap/current.json            { pmtiles, assets, build, maxzoom } – switched last, short cache
+#   basemap/<build>-z<N>.pmtiles    the archive (immutable); the two newest are kept
+#   basemap/assets/fonts/…          Noto glyph PBFs (SIL OFL)
+#   basemap/assets/sprites/v4/…     light / dark sprites
+#
+# Size: R2's free tier is 10 GB, shared with the data versions (~0.1 GB each). The archive must stay
+# under `max_gb`; if the requested max zoom is too big the next lower one is tried. Beyond the archive's
+# max zoom MapLibre over-zooms the tiles, which is fine for an offshore-first map.
+on:
+  schedule:
+    - cron: '23 5 9 1,4,7,10 *' # 05:23 UTC on the 9th of Jan/Apr/Jul/Oct
+  workflow_dispatch:
+    inputs:
+      maxzoom:
+        description: 'Highest zoom level to include (each level ≈ 2–3× the size)'
+        default: '10'
+      max_gb:
+        description: 'Largest archive to accept (GB) – a lower zoom is tried when it is bigger'
+        default: '4'
+      build:
+        description: 'Protomaps build date YYYYMMDD (empty = newest)'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basemap
+  cancel-in-progress: false
+
+jobs:
+  basemap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      # R2 does not support the default CRC checksums of newer AWS CLI versions
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      ENDPOINT: https://${{ vars.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      BUCKET: ${{ vars.R2_BUCKET }}
+      MAXZOOM: ${{ inputs.maxzoom || '10' }}
+      MAX_GB: ${{ inputs.max_gb || '4' }}
+      BUILD: ${{ inputs.build }}
+    steps:
+      - name: Install the pmtiles CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R protomaps/go-pmtiles -p '*_Linux_x86_64.tar.gz' -O pmtiles.tar.gz
+          tar -xzf pmtiles.tar.gz pmtiles
+          ./pmtiles version
+
+      - name: Pick the planet build
+        run: |
+          if [ -z "$BUILD" ]; then
+            BUILD=$(curl -fsSL https://build-metadata.protomaps.dev/builds.json \
+              | jq -r '[.[] | (.key? // .) | strings | select(test("^[0-9]{8}\\.pmtiles$"))] | sort | last | rtrimstr(".pmtiles")')
+          fi
+          [ -n "$BUILD" ] && [ "$BUILD" != null ] || { echo "::error::No Protomaps build found"; exit 1; }
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "Planet build $BUILD"
+
+      - name: Extract (lowering the zoom until it fits)
+        run: |
+          limit=$(awk "BEGIN { printf \"%d\", $MAX_GB * 1024 * 1024 * 1024 }")
+          for z in $(seq "$MAXZOOM" -1 6); do
+            rm -f basemap.pmtiles
+            echo "::group::maxzoom $z"
+            ./pmtiles extract "https://build.protomaps.com/$BUILD.pmtiles" basemap.pmtiles --maxzoom="$z" --download-threads=8
+            echo "::endgroup::"
+            size=$(stat -c %s basemap.pmtiles)
+            echo "maxzoom $z: $((size / 1024 / 1024)) MB"
+            if [ "$size" -le "$limit" ]; then echo "Z=$z" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          echo "::error::Even maxzoom 6 is larger than $MAX_GB GB"; exit 1
+
+      - name: Fonts and sprites
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/protomaps/basemaps-assets assets
+          git -C assets sparse-checkout set fonts sprites/v4
+          aws s3 sync assets/fonts "s3://$BUCKET/basemap/assets/fonts" --endpoint-url "$ENDPOINT" \
+            --only-show-errors --content-type application/x-protobuf --cache-control 'public, max-age=604800'
+          aws s3 sync assets/sprites/v4 "s3://$BUCKET/basemap/assets/sprites/v4" --endpoint-url "$ENDPOINT" \
+            --only-show-errors --cache-control 'public, max-age=86400'
+
+      - name: Upload the archive, then switch current.json
+        run: |
+          NAME="$BUILD-z$Z.pmtiles"
+          aws s3 cp basemap.pmtiles "s3://$BUCKET/basemap/$NAME" --endpoint-url "$ENDPOINT" \
+            --content-type application/vnd.pmtiles --cache-control 'public, max-age=31536000, immutable'
+          jq -n --arg p "basemap/$NAME" --arg b "$BUILD" --argjson z "$Z" \
+            '{pmtiles: $p, assets: "basemap/assets", build: $b, maxzoom: $z, publishedAt: (now | todate)}' > current.json
+          cat current.json
+          aws s3 cp current.json "s3://$BUCKET/basemap/current.json" --endpoint-url "$ENDPOINT" \
+            --content-type application/json --cache-control 'no-cache'
+
+      - name: Keep the two newest archives
+        run: |
+          aws s3 ls "s3://$BUCKET/basemap/" --endpoint-url "$ENDPOINT" | awk '{print $4}' | grep '\.pmtiles$' | sort -r | tail -n +3 \
+            | while read -r old; do
+                echo "deleting basemap/$old"
+                aws s3 rm "s3://$BUCKET/basemap/$old" --endpoint-url "$ENDPOINT"
+              done

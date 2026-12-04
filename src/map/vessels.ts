@@ -4,6 +4,7 @@
  */
 import type { LayerSpecification, Map as MLMap } from 'maplibre-gl';
 import { VESSEL_CATEGORIES, VESSEL_COLORS, STALE_S, estimatePosition, underway, vesselId, type TracksFile, type Vessel, type VesselCategory } from '../lib/ais';
+import { LABEL_FONT } from './basemap';
 
 export const VESSEL_SOURCES = { vessels: 'ais-vessels', tracks: 'ais-tracks' } as const;
 export const VESSEL_LAYER_IDS = ['ais-tracks-casing', 'ais-tracks-line', 'ais-vessels-icon', 'ais-vessels-label'];
@@ -176,7 +177,7 @@ export function buildVesselLayers(dark: boolean): LayerSpecification[] {
       minzoom: 7,
       layout: {
         'text-field': ['get', 'name'],
-        'text-font': ['Open Sans Semibold', 'Noto Sans Regular'],
+        'text-font': LABEL_FONT,
         'text-size': 10.5,
         'text-offset': [0, 1.3],
         'text-anchor': 'top',

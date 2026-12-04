@@ -59,7 +59,22 @@ then set the `DATA_URL` variable; the next deploy builds the app without bundled
 From a computer instead: `R2_ACCOUNT_ID=… R2_BUCKET=… R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… npm run data:publish`
 (after `npm run data:tiles`). `node scripts/r2.mjs publish --dry-run` shows what would be uploaded.
 
-### 4. Later: app on Cloudflare Pages (needed if the repository becomes private)
+### 4. Background map (Protomaps)
+*Actions → Basemap → Run workflow*. It extracts the world (zoom 0–10 by default, lower if it would exceed
+`max_gb`, default 4 GB) from the Protomaps daily planet build, uploads it as `basemap/<build>-z<N>.pmtiles`
+with the Noto fonts and sprites in `basemap/assets/`, then writes `basemap/current.json`. The app reads that
+file at start-up (`src/map/basemap.ts`) – no rebuild of the app is needed. Until it exists, or if the archive
+cannot be read, the map shows simple land and water from the Natural Earth outlines. The workflow repeats
+every quarter; the two newest archives are kept. Same secrets/variables as the data refresh; the existing
+CORS policy (GET/HEAD, `range`) already covers it.
+
+Local development without a bucket: `VITE_BASEMAP_URL=<any .pmtiles URL> npm run dev`, e.g. a Protomaps
+daily build (`https://build.protomaps.com/<YYYYMMDD>.pmtiles` – fine for testing, not for production traffic).
+
+Licences: OpenStreetMap data (ODbL – the credit "© OpenStreetMap" is in the map attribution and must stay),
+Protomaps schema/styles (BSD/CC0), Noto fonts (OFL). All free for commercial use.
+
+### 5. Later: app on Cloudflare Pages (needed if the repository becomes private)
 GitHub Pages on a private repository needs a paid GitHub plan; Cloudflare Pages is free for private
 repositories. Cloudflare dashboard → *Workers & Pages* → *Create* → *Pages* → connect the repository:
 build command `npm run build`, output directory `dist`, environment variables `VITE_DATA_URL=<bucket URL>`

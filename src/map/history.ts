@@ -3,6 +3,7 @@ import { EVENT_KIND_COLORS, HISTORY_EVENTS } from '../config/historyEvents';
 import { HC_COLORS } from '../config/colors';
 import { fmtEnergy, seriesValue } from '../lib/history';
 import type { HistoryFile, HistoryFuel } from '../types';
+import { LABEL_FONT } from './basemap';
 
 /**
  * "History" timeline layers: one production bubble per country for the selected year (area ∝ TWh)
@@ -66,7 +67,7 @@ export function buildHistoryEvents(year: number, activeId: string | null): GeoJS
   };
 }
 
-const textFont = ['Open Sans Semibold', 'Noto Sans Regular'];
+const textFont = LABEL_FONT;
 const hover = (a: unknown, b: unknown) => ['case', ['boolean', ['feature-state', 'hover'], false], a, b] as unknown as ExpressionSpecification;
 const kindColor = ['match', ['get', 'kind'], ...Object.entries(EVENT_KIND_COLORS).flat(), '#ffffff'] as unknown as ExpressionSpecification;
 

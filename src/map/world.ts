@@ -1,6 +1,7 @@
 import type { ExpressionSpecification, LayerSpecification, Map as MLMap } from 'maplibre-gl';
 import type { CountriesFile, CountryOutlineProps, TradeFile, TradeFlow, WorldFuel, WorldLayers, WorldMetric } from '../types';
 import { FLOW_GROUP, flowsForFuel, formatFlow } from '../lib/energy';
+import { LABEL_FONT } from './basemap';
 
 /**
  * Global "World energy" layers: a country choropleth (production / consumption / net balance from
@@ -161,7 +162,7 @@ const hasData = (fuel: WorldFuel): ExpressionSpecification =>
 
 const hover = (a: unknown, b: unknown) => ['case', ['boolean', ['feature-state', 'hover'], false], a, b] as unknown as ExpressionSpecification;
 const selected = (a: unknown, b: unknown) => ['case', ['boolean', ['feature-state', 'selected'], false], a, b] as unknown as ExpressionSpecification;
-const textFont = ['Open Sans Semibold', 'Noto Sans Regular'];
+const textFont = LABEL_FONT;
 
 /** Dash patterns cycled each frame to make the flow direction visible (MapLibre "animate a line" technique). */
 export const DASH_SEQUENCE: number[][] = [
