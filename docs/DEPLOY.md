@@ -60,13 +60,20 @@ From a computer instead: `R2_ACCOUNT_ID=… R2_BUCKET=… R2_ACCESS_KEY_ID=… R
 (after `npm run data:tiles`). `node scripts/r2.mjs publish --dry-run` shows what would be uploaded.
 
 ### 4. Background map (Protomaps)
-*Actions → Basemap → Run workflow*. It extracts the world (zoom 0–10 by default, lower if it would exceed
-`max_gb`, default 4 GB) from the Protomaps daily planet build, uploads it as `basemap/<build>-z<N>.pmtiles`
-with the Noto fonts and sprites in `basemap/assets/`, then writes `basemap/current.json`. The app reads that
-file at start-up (`src/map/basemap.ts`) – no rebuild of the app is needed. Until it exists, or if the archive
-cannot be read, the map shows simple land and water from the Natural Earth outlines. The workflow repeats
-every quarter; the two newest archives are kept. Same secrets/variables as the data refresh; the existing
-CORS policy (GET/HEAD, `range`) already covers it.
+*Actions → Basemap → Run workflow*. It streams the whole Protomaps planet build (OpenStreetMap, zoom 0–15 –
+streets, buildings and place names down to street level, at least as detailed as the former CARTO map) into
+the bucket as `basemap/planet-<build>.pmtiles` (~120–140 GB; rclone, nothing is stored on the runner), copies
+the Noto fonts and sprites to `basemap/assets/`, then writes `basemap/current.json` and deletes older archives.
+The app reads that file at start-up (`src/map/basemap.ts`) – no rebuild of the app is needed. Until it exists,
+or if the archive cannot be read, the map shows simple land and water from the Natural Earth outlines. The
+workflow repeats every quarter. Same secrets/variables as the data refresh; the existing CORS policy
+(GET/HEAD, `range`) already covers it. A run takes roughly 30–90 minutes.
+
+**Cost** (R2, beyond the free tier of 10 GB storage and 10 M reads a month): storage $0.015/GB-month ≈
+**$2/month** for the planet; egress is free; every map tile a browser loads is one read ($0.36 per million
+beyond the free 10 M – a typical session loads 100–300 tiles, so ~50 000 sessions a month fit in the free reads).
+If traffic grows a lot, a Cloudflare Worker in front of the archive can serve and cache tiles at the edge
+(Protomaps documents this).
 
 Local development without a bucket: `VITE_BASEMAP_URL=<any .pmtiles URL> npm run dev`, e.g. a Protomaps
 daily build (`https://build.protomaps.com/<YYYYMMDD>.pmtiles` – fine for testing, not for production traffic).

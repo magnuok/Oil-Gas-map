@@ -5,10 +5,10 @@ import { DATA_BASE, DATA_URL } from '../config/regions';
 /**
  * Background map: OpenStreetMap vector tiles in the Protomaps schema, one .pmtiles archive in our own
  * R2 bucket (read with HTTP range requests, like the atlas tiles) – no third-party tile CDN, no API key,
- * no per-request licence. Fonts and sprites sit next to it. `.github/workflows/basemap.yml` extracts the
- * archive from the Protomaps daily planet build and writes `<DATA_URL>/basemap/current.json`:
+ * no per-request licence. Fonts and sprites sit next to it. `.github/workflows/basemap.yml` copies the whole
+ * Protomaps planet build (zoom 0–15, street level) there and writes `<DATA_URL>/basemap/current.json`:
  *
- *   { "pmtiles": "basemap/20261201-z10.pmtiles", "assets": "basemap/assets", "build": "20261201", "maxzoom": 10 }
+ *   { "pmtiles": "basemap/planet-20261201.pmtiles", "assets": "basemap/assets", "build": "20261201", "maxzoom": 15 }
  *
  * Paths are relative to DATA_URL. `VITE_BASEMAP_URL` (a .pmtiles URL) overrides it, e.g. for local
  * development. Without either – or when the archive cannot be read – the map falls back to land and
