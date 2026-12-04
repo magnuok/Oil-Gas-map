@@ -29,6 +29,7 @@
     "fetch:all": "node scripts/build.mjs all"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
     "@mapbox/vector-tile": "^2.0.5",
     "@protomaps/basemaps": "^5.7.2",
     "maplibre-gl": "^5.6.0",

@@ -441,7 +441,7 @@ export async function build({ minutes = 4, out = 'public/data/ais', dataRoot = '
   const sources = [];
   const jobs = [];
   if (bw) {
-    sources.push({ id: 'barentswatch', label: 'BarentsWatch / Norwegian Coastal Administration', url: 'https://www.barentswatch.no/', licence: 'NLOD' });
+    sources.push({ id: 'barentswatch', label: 'BarentsWatch', url: 'https://www.barentswatch.no/', licence: 'NLOD – data levert av BarentsWatch' });
     jobs.push(collectBarentswatch(state, sites, { clientId: process.env.BARENTSWATCH_CLIENT_ID, clientSecret: process.env.BARENTSWATCH_CLIENT_SECRET }).catch((e) => log(`BarentsWatch failed: ${e.message}`)));
   }
   if (apiKey) {

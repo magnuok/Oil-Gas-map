@@ -1,7 +1,7 @@
 :root {
   --rail-w: 72px;
   --panel-w: 400px;
-  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* Brand constants (see docs/BRAND.md) */
   --brand-paper: #f3ecdc;
   --brand-ink: #15181f;

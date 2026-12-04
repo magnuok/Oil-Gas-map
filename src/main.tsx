@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { DATA_URL, resolveDataBase } from './config/regions';
 import { resolveBasemap } from './map/basemap';
+// Inter served with the app (SIL OFL) – no request to Google Fonts, which would send visitors' IP addresses to Google (GDPR)
+import '@fontsource-variable/inter';
 import './styles.css';
 
 // the data version (and its folder) and the basemap archive must be known before the map is created
