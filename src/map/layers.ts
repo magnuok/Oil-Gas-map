@@ -4,23 +4,35 @@ import type { LayerId, LayerState } from '../types';
 import { LABEL_FONT } from './basemap';
 
 /**
- * Satellite imagery (Esri World Imagery, no API key) with Esri's boundaries & place names on top.
+ * Satellite imagery (Esri World Imagery) with Esri's boundaries & place names on top.
  * The glyphs (fonts of our own label layers) are set by MapView from src/map/basemap.ts.
- * NB: Esri's terms require an ArcGIS account/licence for commercial use – sort out before charging.
+ *
+ * With VITE_ARCGIS_KEY (an ArcGIS Location Platform API key – GitHub secret ARCGIS_KEY) the tiles come
+ * from Esri's keyed basemap service, which is licensed for commercial apps (free tier ~2 M tiles/month,
+ * then billed per 1 000 tiles). The key ends up in the browser: restrict it to our domains ("referrers")
+ * and to basemap access in the ArcGIS dashboard. Without a key the old keyless endpoint is used – fine
+ * for development and the free phase, not for a commercial launch (docs/LICENSING.md).
+ * Esri requires "Powered by Esri" plus the imagery providers in the map attribution.
  */
+const ARCGIS_KEY = import.meta.env.VITE_ARCGIS_KEY?.trim();
+const esriTiles = (service: string) =>
+  ARCGIS_KEY
+    ? `https://ibasemaps-api.arcgis.com/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}?token=${encodeURIComponent(ARCGIS_KEY)}`
+    : `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`;
+
 export const SATELLITE: StyleSpecification = {
   version: 8,
   sources: {
     'sat-imagery': {
       type: 'raster',
-      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tiles: [esriTiles('World_Imagery')],
       tileSize: 256,
       maxzoom: 19,
-      attribution: 'Imagery © <a href="https://www.esri.com/" target="_blank">Esri</a>, Maxar, Earthstar Geographics, and the GIS User Community',
+      attribution: 'Powered by <a href="https://www.esri.com/" target="_blank">Esri</a> | Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
     },
     'sat-labels': {
       type: 'raster',
-      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+      tiles: [esriTiles('Reference/World_Boundaries_and_Places')],
       tileSize: 256,
       maxzoom: 19,
     },

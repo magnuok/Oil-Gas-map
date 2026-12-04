@@ -93,7 +93,24 @@ daily build (`https://build.protomaps.com/<YYYYMMDD>.pmtiles` – fine for testi
 Licences: OpenStreetMap data (ODbL – the credit "© OpenStreetMap" is in the map attribution and must stay),
 Protomaps schema/styles (BSD/CC0), Noto fonts (OFL). All free for commercial use.
 
-### 5. Later: app on Cloudflare Pages (needed if the repository becomes private)
+### 5. Satellite layer: ArcGIS key
+The satellite button uses Esri World Imagery. Without a key it reads Esri's old keyless endpoint, which is
+not cleared for commercial apps. For launch:
+1. Create a free account at <https://location.arcgis.com> (ArcGIS Location Platform).
+2. Developer dashboard → *API keys* → *New API key*: privilege **Basemaps** only; under *Referrers* add the
+   app's origins (e.g. `https://crudeatlas.com`, `https://magnuok.github.io`, `http://localhost:5173`) so the
+   key – which is visible in the browser – cannot be used elsewhere. Set an expiry reminder if the dashboard
+   asks for one (keys can expire; a new key = update the secret and redeploy).
+3. GitHub → *Settings → Secrets and variables → Actions → Secrets*: `ARCGIS_KEY` = the key. Redeploy.
+4. Open the app, switch to satellite and check that imagery **and** the place-name overlay load (the
+   overlay's keyed URL – `ibasemaps-api.arcgis.com/…/Reference/World_Boundaries_and_Places` – is not in
+   Esri's examples; if only it fails, tell us and it is moved to Esri's labels service).
+
+Cost: tile usage beyond the free tier (Esri's pricing page: ~2 M tiles/month free, then ~$0.15 per 1 000 tiles –
+check the current figures). A satellite session loads a few hundred tiles. Set a usage alert in the dashboard.
+Attribution "Powered by Esri" + imagery providers is shown in the map credits and must stay.
+
+### 6. Later: app on Cloudflare Pages (needed if the repository becomes private)
 GitHub Pages on a private repository needs a paid GitHub plan; Cloudflare Pages is free for private
 repositories. Cloudflare dashboard → *Workers & Pages* → *Create* → *Pages* → connect the repository:
 build command `npm run build`, output directory `dist`, environment variables `VITE_DATA_URL=<bucket URL>`
