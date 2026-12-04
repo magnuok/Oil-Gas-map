@@ -59,8 +59,20 @@ then set the `DATA_URL` variable; the next deploy builds the app without bundled
 From a computer instead: `R2_ACCOUNT_ID=… R2_BUCKET=… R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… npm run data:publish`
 (after `npm run data:tiles`). `node scripts/r2.mjs publish --dry-run` shows what would be uploaded.
 
-### 4. Background map (Protomaps)
-*Actions → Basemap → Run workflow*. It streams the whole Protomaps planet build (OpenStreetMap, zoom 0–15 –
+### 4. Background map: CARTO now, Protomaps at launch
+The app uses **CARTO** (Positron / Dark Matter) until the repository variable `BASEMAP` says otherwise. CARTO's
+basemaps are free for **non-commercial use only**, so switch before the app is launched commercially (paid
+plans, App Store). Everything for the switch is ready:
+
+1. *Actions → Basemap → Run workflow* (see below; ~30–90 min, from then on ~$2/month in R2).
+2. Check that `<DATA_URL>/basemap/current.json` opens in a browser.
+3. *Settings → Secrets and variables → Actions → Variables*: `BASEMAP` = `protomaps`.
+4. *Actions → Deploy → Run workflow* (or push to main). From now on the Basemap workflow also refreshes
+   the map every quarter; before step 3 it only runs when started by hand.
+
+Rolling back = delete the variable (or set it to `carto`) and redeploy.
+
+**The Basemap workflow** streams the whole Protomaps planet build (OpenStreetMap, zoom 0–15 –
 streets, buildings and place names down to street level, at least as detailed as the former CARTO map) into
 the bucket as `basemap/planet-<build>.pmtiles` (~120–140 GB; rclone, nothing is stored on the runner), copies
 the Noto fonts and sprites to `basemap/assets/`, then writes `basemap/current.json` and deletes older archives.

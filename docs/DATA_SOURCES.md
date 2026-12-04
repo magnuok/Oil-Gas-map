@@ -232,6 +232,8 @@ licence share (current ownership; historic ownership changes are not yet applied
 ## 4. Basemap & tiles
 * Protomaps basemap (OpenStreetMap, ODbL, full planet to zoom 15) self-hosted as one PMTiles archive in our R2 bucket, styled in
   the Paper/Ink brand colours (`src/map/basemap.ts`, `.github/workflows/basemap.yml`). Free for commercial
-  use; replaced the CARTO Positron / Dark Matter styles (non-commercial only). Fallback: Natural Earth land/water.
+  use. Selected with the repository variable `BASEMAP=protomaps`; until then the app uses CARTO Positron /
+  Dark Matter (non-commercial only – switch before a commercial launch, docs/DEPLOY.md step 4).
+  Fallback when the basemap cannot load: Natural Earth land/water.
 * Satellite: Esri World Imagery – commercial use needs an ArcGIS licence (open issue before charging).
 * Planned: EMODnet Bathymetry (WMTS, free) as an optional seabed layer.

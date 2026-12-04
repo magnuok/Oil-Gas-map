@@ -35,6 +35,9 @@ concurrency:
 
 jobs:
   basemap:
+    # the quarterly refresh only runs once the app uses this map (repository variable BASEMAP=protomaps),
+    # so nothing is copied – and nothing is paid for – before the switch; a manual run always works
+    if: github.event_name == 'workflow_dispatch' || vars.BASEMAP == 'protomaps'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:

@@ -34,6 +34,8 @@ jobs:
         env:
           BASE: /${{ github.event.repository.name }}/
           VITE_DATA_URL: ${{ vars.DATA_URL }}
+          # background map: empty/carto = CARTO (non-commercial only), protomaps = self-hosted (docs/DEPLOY.md step 4)
+          VITE_BASEMAP: ${{ vars.BASEMAP }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

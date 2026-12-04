@@ -3,7 +3,14 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { DATA_BASE, DATA_URL } from '../config/regions';
 
 /**
- * Background map: OpenStreetMap vector tiles in the Protomaps schema, one .pmtiles archive in our own
+ * Background map – two providers, chosen at build time with VITE_BASEMAP (GitHub variable BASEMAP):
+ *
+ *  - `carto` (default for now): CARTO Positron / Dark Matter from CARTO's CDN. Street-level detail, but
+ *    free for NON-COMMERCIAL use only – switch to `protomaps` before the app is launched commercially.
+ *  - `protomaps`: see below. Switching = run the Basemap workflow once, then set BASEMAP=protomaps and
+ *    redeploy (docs/DEPLOY.md, step 4).
+ *
+ * Protomaps: OpenStreetMap vector tiles in the Protomaps schema, one .pmtiles archive in our own
  * R2 bucket (read with HTTP range requests, like the atlas tiles) – no third-party tile CDN, no API key,
  * no per-request licence. Fonts and sprites sit next to it. `.github/workflows/basemap.yml` copies the whole
  * Protomaps planet build (zoom 0–15, street level) there and writes `<DATA_URL>/basemap/current.json`:
@@ -18,6 +25,17 @@ import { DATA_BASE, DATA_URL } from '../config/regions';
  * Licences: map data © OpenStreetMap contributors (ODbL, credited in the map attribution), schema and
  * style Protomaps (BSD-3 / CC0), fonts Noto (SIL OFL). All free for commercial use.
  */
+
+/** `VITE_BASEMAP_URL` alone also selects Protomaps (local testing). */
+export const PROVIDER: 'carto' | 'protomaps' =
+  import.meta.env.VITE_BASEMAP === 'protomaps' || import.meta.env.VITE_BASEMAP_URL ? 'protomaps' : 'carto';
+
+const CARTO_STYLES = {
+  light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
+  dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+} as const;
+/** CARTO's font server – serves the fonts our label layers use with the CARTO styles */
+const CARTO_GLYPHS = 'https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf';
 
 export const BASEMAP_SOURCE = 'protomaps';
 const ATTRIBUTION = '<a href="https://protomaps.com" target="_blank">Protomaps</a> © <a href="https://openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
@@ -36,6 +54,7 @@ let glyphsBase = PUBLIC_ASSETS;
 
 /** Reads `<DATA_URL>/basemap/current.json` (or VITE_BASEMAP_URL). Call before the map is created; never throws. */
 export async function resolveBasemap(): Promise<void> {
+  if (PROVIDER !== 'protomaps') return;
   const override = import.meta.env.VITE_BASEMAP_URL?.trim();
   if (override) {
     config = { pmtiles: override, assets: PUBLIC_ASSETS };
@@ -54,9 +73,9 @@ export async function resolveBasemap(): Promise<void> {
   }
 }
 
-/** Font stack of our own labels – one of the Noto fonts that ship with the Protomaps assets. */
-export const LABEL_FONT = ['Noto Sans Medium'];
-export const glyphsUrl = () => `${glyphsBase}/fonts/{fontstack}/{range}.pbf`;
+/** Font stack of our own labels – must exist on the glyph server of the provider. */
+export const LABEL_FONT = PROVIDER === 'protomaps' ? ['Noto Sans Medium'] : ['Open Sans Semibold', 'Noto Sans Regular'];
+export const glyphsUrl = () => (PROVIDER === 'protomaps' ? `${glyphsBase}/fonts/{fontstack}/{range}.pbf` : CARTO_GLYPHS);
 
 // ---- the two themes ---------------------------------------------------------------------------
 // Muted on purpose: the basemap is paper, the oil & gas data is the ink (docs/BRAND.md).
@@ -152,8 +171,8 @@ export function fallbackStyle(theme: 'light' | 'dark'): StyleSpecification {
   };
 }
 
-/** The vector basemap of a theme, or the fallback while none is configured or after it failed to load. */
-export const basemapStyle = (theme: 'light' | 'dark', failed = false): StyleSpecification =>
-  config && !failed ? protomapsStyle(theme, config) : fallbackStyle(theme);
+/** The basemap of a theme, or the land/water fallback while none is configured or after it failed to load. */
+export const basemapStyle = (theme: 'light' | 'dark', failed = false): StyleSpecification | string =>
+  failed ? fallbackStyle(theme) : PROVIDER === 'carto' ? CARTO_STYLES[theme] : config ? protomapsStyle(theme, config) : fallbackStyle(theme);
 
 export const hasBasemap = () => !!config;

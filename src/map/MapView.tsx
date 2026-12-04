@@ -83,7 +83,7 @@ const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coa
 
 const PICK_ORDER = [...VESSEL_INTERACTIVE, HISTORY_INTERACTIVE[0], ...INTERACTIVE_LAYERS, HISTORY_INTERACTIVE[1], ...WORLD_INTERACTIVE];
 
-/** A blank style used when ?basemap=none or when even the fallback basemap cannot load. */
+/** A blank style used with ?basemap=none. */
 const blank = (): StyleSpecification => ({
   version: 8,
   glyphs: glyphsUrl(),
@@ -93,7 +93,7 @@ const blank = (): StyleSpecification => ({
 
 /** set when the vector basemap failed to load (archive missing, offline) – the fallback land/water map is used from then on */
 let basemapFailed = false;
-const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>): StyleSpecification =>
+const styleFor = (s: Pick<LayerState, 'basemap' | 'imagery'>): StyleSpecification | string =>
   new URLSearchParams(location.search).get('basemap') === 'none'
     ? blank()
     : s.imagery === 'satellite'
@@ -212,7 +212,11 @@ export default function MapView({ initialBounds, leftInset = 0, onView, extras, 
         basemapFailed = true;
         console.warn('Basemap unavailable – using the simple land/water map', e.error);
         map.setStyle(fallbackStyle(layersRef.current.basemap));
-      } else if (!map.isStyleLoaded() && /style/i.test(String(e.error?.message ?? ''))) map.setStyle(blank());
+      } else if (!map.isStyleLoaded() && !basemapFailed && /style/i.test(String(e.error?.message ?? ''))) {
+        // the CARTO style itself cannot load (CDN down, offline): land/water fallback
+        basemapFailed = true;
+        map.setStyle(fallbackStyle(layersRef.current.basemap));
+      }
     });
 
     // hover

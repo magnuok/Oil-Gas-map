@@ -260,7 +260,7 @@ docs/BRAND.md             brand guide: mark, colours (Paper / Ink), typography, 
 * Trade flows: [Energy Institute Statistical Review of World Energy](https://www.energyinst.org/statistical-review),
   © Energy Institute, reproduced with attribution. Country outlines: [Natural Earth](https://www.naturalearthdata.com/), public domain.
 * Photos: Wikimedia Commons – licence & author shown per image.
-* Basemap: © [OpenStreetMap](https://openstreetmap.org/copyright) contributors (ODbL), tiles in the
-  [Protomaps](https://protomaps.com) schema, self-hosted on R2 (see docs/DEPLOY.md).
+* Basemap: © [OpenStreetMap](https://openstreetmap.org/copyright) contributors, © CARTO (development, non-commercial);
+  before a commercial launch the self-hosted [Protomaps](https://protomaps.com) map on R2 (see docs/DEPLOY.md step 4).
 
 See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) for the global data plan.
